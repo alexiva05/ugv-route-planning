@@ -1,0 +1,33 @@
+# Запись выполненного опыта; YAML не загружается сценарием.
+experiment_name: ugv_gpu_readback_sequence_2026-10-28
+code_commit: caded81de57aa14849949b1b2b980956f3d17b75
+code_worktree_dirty: true
+script: /workspace/ugv-route-planning/scripts/ugv_programmed_probe.py
+script_sha256: 04d9d979f247e575b0b67ca0a2493d326679ffecb301af74f5ae6d53bb0440a3
+script_snapshot: /workspace/research-data/runs/programmed_probe/20261028T094301_760073Z/probe_script.py
+isaac_lab_version: v3.0.0-EA
+isaac_lab_commit: ae37b028ea415c91ea2bc32609efcd759ed2b974
+isaac_sim_version: 6.1.0
+container_name: isaac-lab-base-vkr
+container_image_id: null
+seed: 42
+device: cuda:0
+enable_gpu_dynamics: true
+disable_direct_gpu_requested: true
+suppress_readback_after_reset: false
+sleep_threshold_zero_for_readback_test: true
+surface_velocity_frame: local
+physics_dt_s: 0.016666666666666666
+motion: sequence
+max_tilt_deg: 10.0
+scene: /workspace/research-data/assets/ugv/working/ugv_tracks_stage3_mass50_2026-10-09.usd
+scene_sha256: 45f80a229b406570b31eca00e4ce6b2f394957ec05db890b537455ae3df8173a
+output_dir: /workspace/research-data/runs/programmed_probe/20261028T094301_760073Z
+command: >-
+  /isaac-sim/python.sh /workspace/ugv-route-planning/scripts/ugv_programmed_probe.py
+  --viz none --motion sequence --device cuda:0 --disable-direct-gpu
+probe_ok: true
+notes: >-
+  Один успешный 21-секундный прогон полной последовательности на GPU с readback.
+  Масса и геометрия сохранены. Сон явно отключён, как в прежнем DirectGPU-режиме.
+  Серия повторов и производительность массового RL ещё не проверены.

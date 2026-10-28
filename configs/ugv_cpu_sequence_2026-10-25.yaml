@@ -1,0 +1,28 @@
+# Запись выполненного опыта; сценарий запускается аргументами CLI, этот YAML не загружается им.
+experiment_name: ugv_cpu_sequence_2026-10-25
+code_commit: caded81de57aa14849949b1b2b980956f3d17b75
+code_worktree_dirty: true
+script: /workspace/ugv-route-planning/scripts/ugv_programmed_probe.py
+script_sha256: 0539c79bc81a76c962ed71a0a7b458fa98b3bef0d17bf1d661b0f718b8dc7c6f
+isaac_lab_version: v3.0.0-EA
+isaac_lab_commit: ae37b028ea415c91ea2bc32609efcd759ed2b974
+isaac_sim_version: 6.1.0
+container_name: isaac-lab-base-vkr
+container_image_id: null  # Не записан при выполнении опыта.
+python_launcher: /isaac-sim/python.sh
+seed: 42
+device: cpu
+physics_dt_s: 0.016666666666666666
+motion: sequence
+max_tilt_deg: 10.0
+scene: /workspace/research-data/assets/ugv/working/ugv_tracks_stage3_mass50_2026-10-09.usd
+scene_sha256: 45f80a229b406570b31eca00e4ce6b2f394957ec05db890b537455ae3df8173a
+output_dir: /workspace/research-data/runs/programmed_probe/20261025T165051_147178Z
+command: >-
+  /isaac-sim/python.sh /workspace/ugv-route-planning/scripts/ugv_programmed_probe.py
+  --viz none --motion sequence --device cpu
+probe_ok: true
+notes: >-
+  Один успешный запуск последовательности на CPU. Скрипт ещё не сохранён
+  в указанном базовом коммите, его фактическая версия зафиксирована SHA-256.
+  Повторяемость серией запусков и контакт с препятствиями пока не проверены.
