@@ -1,0 +1,22 @@
+name: ugv-vkr-3-0-0
+
+services:
+  isaac-lab-base:
+    volumes:
+      - type: bind
+        source: ../../ugv-route-planning
+        target: /workspace/ugv-route-planning
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ../../research-data
+        target: /workspace/research-data
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ../../research-data/runs/isaaclab-3.0.0
+        target: /workspace/research-data/runs
+        bind:
+          create_host_path: false

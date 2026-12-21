@@ -221,7 +221,6 @@ def main():
         sim.set_setting("/physics/suppressReadback", False)
         if sim.get_setting("/physics/suppressReadback") is not False:
             raise RuntimeError("Could not allow PhysX readback before scene initialization")
-    sim_utils.update_stage()
     dt = sim.get_physics_dt()
     maneuvers = [
         ("left", 4.0, 0.0, -0.375),
@@ -420,5 +419,10 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    finally:
+    except BaseException:
+        import traceback
+        traceback.print_exc()
+        app.close(exit_code=1)
+        raise
+    else:
         app.close()
