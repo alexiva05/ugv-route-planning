@@ -1,17 +1,27 @@
-# Скопируйте файл для конкретного эксперимента и заполните фактические значения.
+# Паспорт нового эксперимента. Заполнить фактические значения.
+# Этот YAML не загружается существующими CLI автоматически.
 experiment_name: example
 code_commit: null
-isaac_lab_version: v3.0.0-EA
-isaac_lab_commit: ae37b028ea415c91ea2bc32609efcd759ed2b974
-isaac_sim_version: 6.1.0
-container_image: isaac-lab-base-vkr:latest
+code_worktree_dirty: null
+isaac_lab_version: v3.0.0
+isaac_lab_commit: e3f7d9ff1f5d7f8280de3ece9000b7117f66bcf4
+isaac_sim_version: 6.2.0
+container_image: isaac-lab-base-vkr-3-0-0:latest
 container_image_id: null
-compose_project: ugv-vkr
-container_name: isaac-lab-base-vkr
-python_launcher: /isaac-sim/python.sh
+compose_project: ugv-vkr-3-0-0
+container_name: isaac-lab-base-vkr-3-0-0
+python_launcher: /workspace/isaaclab/isaaclab.sh -p
 seed: 42
-assets_dir: /workspace/research-data/assets/ugv
+device: cpu
+physics_dt_s: 0.016666666666666666
+source_scene: /workspace/research-data/assets/ugv/working/ugv_tracks_stage3_mass50_2026-10-09.usd
+source_scene_sha256: 45f80a229b406570b31eca00e4ce6b2f394957ec05db890b537455ae3df8173a
+field: /workspace/ugv-route-planning/assets/agro-field-v0/field.usda
+scenario: /workspace/ugv-route-planning/assets/agro-field-v0/scenario.json
+resolution_m: 0.1
+goal_radius_m: 0.25
+timeout_s: 400
 dataset: null
-output_dir: /workspace/research-data/runs/example
+output_dir: /workspace/research-data/runs/agro_field_classical
 command: null
 notes: null

@@ -1,3 +1,4 @@
+# Historical Isaac Lab 3.0.0-EA; for new runs use compose.vkr-3.0.0.yaml.
 # Paths are relative to IsaacLab/docker/docker-compose.yaml, the first Compose file.
 name: ugv-vkr
 

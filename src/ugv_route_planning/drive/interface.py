@@ -11,9 +11,7 @@ import math
 from dataclasses import dataclass
 from typing import Protocol
 
-
-def clamp(value: float, low: float, high: float) -> float:
-    return min(high, max(low, value))
+from ..geometry import clamp
 
 
 def approach(value: float, target: float, step: float) -> float:

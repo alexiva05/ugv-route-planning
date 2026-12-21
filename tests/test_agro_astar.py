@@ -1,6 +1,5 @@
 """Standard-library tests; no GPU or Isaac required."""
 import dataclasses
-import importlib.util
 import math
 import sys
 import tempfile
@@ -10,9 +9,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/"src"))
 from ugv_route_planning.drive import DifferentialDrive, MemoryTrackBackend, MotionCommand, ZERO_MOTION
-from ugv_route_planning.agro_astar import (
-    Follower, NoPath, Obstacle, Scenario, plan_route,
-)
+from ugv_route_planning.control.path_follower import Follower
+from ugv_route_planning.experiments.kinematic import run_kinematic
+from ugv_route_planning.planning.astar import NoPath, plan_route
+from ugv_route_planning.planning.scenario import Obstacle, Scenario
 
 SCENARIO = ROOT/"assets/agro-field-v0/scenario.json"
 
@@ -117,12 +117,9 @@ class FollowerTests(unittest.TestCase):
         self.assertGreater(f.target(1.,0.,0.,ZERO_MOTION).yaw_rad_s,0.)
 
     def test_closed_loop_kinematic(self):
-        spec = importlib.util.spec_from_file_location("offline",ROOT/"scripts/plan_agro_field.py")
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
         scenario = Scenario.load(SCENARIO)
         with tempfile.TemporaryDirectory() as d:
-            result = mod.run_kinematic(scenario,plan_route(scenario),Path(d))
+            result = run_kinematic(scenario,plan_route(scenario),Path(d))
             self.assertTrue(result["success"])
             self.assertFalse(result["physics_executed"])
             self.assertLessEqual(result["goal_error_m"], scenario.goal_radius)
