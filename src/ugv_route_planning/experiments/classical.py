@@ -5,6 +5,7 @@ in the standard-library-only test environment.
 """
 import csv
 import math
+import time
 from contextlib import ExitStack
 
 from ..control.path_follower import Follower
@@ -124,6 +125,12 @@ def run(args, run_dir, scenario, plan, metadata, result):
                              "geometric_body_clearance_m", "max_fixed_joint_gap_m",
                              "forward_command_mps", "yaw_command_rad_s"])
             writer.writerow([0, "spawn", *current, follower.index, 0, 0, min_clearance, 0, 0, 0])
+            live = getattr(args, "live_sensors", False)
+            if live:
+                # The profile and both log headers must be visible before the reader starts.
+                gyro_log.flush()
+                (run_dir/"sensors.ready").touch(exist_ok=False)
+                next_tick = time.monotonic()
             for i in range(max_steps):
                 if i < settle_steps:
                     phase, target_cmd = "settle", ZERO_MOTION
@@ -145,6 +152,12 @@ def run(args, run_dir, scenario, plan, metadata, result):
                 elapsed = (i+1)*dt
                 if comparison is not None:
                     comparison.step(round(elapsed*1e9), drive.current, ros_base_pose(states["body"]))
+                if live:
+                    gyro_log.flush()
+                    # Cap wall-clock speed without changing the PhysX step or catching up in bursts.
+                    next_tick += dt
+                    time.sleep(max(0.0, next_tick - time.monotonic()))
+                    next_tick = max(next_tick, time.monotonic())
                 travel += math.dist(previous, current[:2])
                 clear = scenario.center_clearance(current[:2])-scenario.body_radius
                 min_clearance = min(min_clearance, clear)

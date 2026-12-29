@@ -34,6 +34,8 @@ def main():
     parser.add_argument("--render", action="store_true", help="Render every physics step (GUI)")
     parser.add_argument("--lidar", action="store_true", help="Record a 10 Hz planar PhysX scan (CPU)")
     parser.add_argument("--gyro", action="store_true", help="Log virtual gyro and passive motion estimates")
+    parser.add_argument("--live-sensors", action="store_true",
+                        help="Flush every gyro sample and pace the simulation for an external reader")
     parser.add_argument("--bias-deg-s", type=float, default=0.0, help="Constant simulated Z gyro bias")
     parser.add_argument("--draw-navigation", action="store_true",
                         help="Show the A* plan, driven trail and LiDAR in the Kit viewport")
@@ -46,6 +48,8 @@ def main():
         parser.error("--timeout-s must be finite and positive")
     if not math.isfinite(args.bias_deg_s) or (args.bias_deg_s and not args.gyro):
         parser.error("--bias-deg-s requires --gyro and a finite bias")
+    if args.live_sensors and not (args.gyro and args.lidar):
+        parser.error("--live-sensors requires --gyro --lidar")
     if args.gyro and args.prepare_only:
         parser.error("--gyro requires a physics run")
     if args.lidar and (args.prepare_only or args.device != "cpu"):
@@ -86,7 +90,9 @@ def main():
         result.update(status="error", success=False, error=f"{type(exc).__name__}: {exc}")
         traceback.print_exc()
     finally:
-        write_json(run_dir/"result.json", result)
+        # A live reader uses this file as the end marker for both closed streams.
+        write_json(run_dir/"result.json.tmp", result)
+        (run_dir/"result.json.tmp").replace(run_dir/"result.json")
         print(json.dumps(result, indent=2), flush=True)
         if app is not None:
             app.close(exit_code=code)
