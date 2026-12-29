@@ -120,7 +120,6 @@ LaserScan сравниваются с ожидаемыми значениями 
 согласованных отсчётов при движении, штатное завершение издателя с кодом 0
 и завершение подписчика. Проверка не охватывает связь с Jetson через сеть.
 
-
 Это отдельный процесс rclpy, читающий общий файл. Расширение Isaac
 ROS 2 Bridge и изменения образа не требуются. Нужны rclpy, sensor_msgs,
 geometry_msgs, rosgraph_msgs и tf2_ros. Пример для установленного Jazzy.
@@ -198,3 +197,18 @@ ros2 run tf2_ros tf2_echo sim_world sim_laser
 Справочные материалы по API см. в документации
 [PhysX Scene Queries](https://docs.omniverse.nvidia.com/kit/docs/omni_physics/latest/extensions/runtime/source/omni.physx/docs/dev_guide/scene_queries.html),
 [LaserScan](https://github.com/ros2/common_interfaces/blob/jazzy/sensor_msgs/msg/LaserScan.msg).
+
+## 4. Виртуальный гироскоп
+
+При `--gyro` пишутся угловые скорости корпуса в `sim_base_link` (рад/с)
+на каждом шаге PhysX. Измерение относится к интервалу до `stamp_ns`.
+Воспроизвести сравнение с A* можно через `bash scripts/check_gyro_isaac.sh`.
+Проверить калибровку на уже записанных заездах можно без Docker.
+
+```bash
+pair="$HOME/robotics/research-data/runs/isaaclab-3.0.0/gyro-ab-Bd4mSZTm"
+python3 scripts/calibrate_gyro.py "$pair"/ideal/* "$pair"/biased/*
+```
+
+[Методика и обе таблицы ошибок](../reports/gyro_replay_2026-12-29.md).
+Публикация гироскопа через ROS 2 пока не реализована.
