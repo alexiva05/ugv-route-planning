@@ -32,11 +32,22 @@ def main():
     parser.add_argument("--resolution", type=float, default=0.1)
     parser.add_argument("--timeout-s", type=float, default=400)
     parser.add_argument("--render", action="store_true", help="Render every physics step (GUI)")
+    parser.add_argument("--lidar", action="store_true", help="Record a 10 Hz planar PhysX scan (CPU)")
+    parser.add_argument("--draw-navigation", action="store_true",
+                        help="Show the A* plan, driven trail and LiDAR in the Kit viewport")
+    parser.add_argument("--ray-step", type=int, default=5,
+                        help="Draw every Nth beam with a return, keeping all hit points (default 5)")
     parser.add_argument("--prepare-only", action="store_true", help="Compose and validate USD, no physics")
     AppLauncher.add_app_launcher_args(parser)
     args = parser.parse_args()
     if not math.isfinite(args.timeout_s) or args.timeout_s <= 0:
         parser.error("--timeout-s must be finite and positive")
+    if args.lidar and (args.prepare_only or args.device != "cpu"):
+        parser.error("--lidar requires a physics run with --device cpu")
+    if args.draw_navigation and not (args.render and args.lidar and "kit" in (args.visualizer or ())):
+        parser.error("--draw-navigation requires --viz kit --device cpu --render --lidar")
+    if not 1 <= args.ray_step <= 360:
+        parser.error("--ray-step must be between 1 and 360")
     run_dir = args.output_dir / datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S_%fZ")
     run_dir.mkdir(parents=True, exist_ok=False)
     print(f"Run directory: {run_dir}", flush=True)

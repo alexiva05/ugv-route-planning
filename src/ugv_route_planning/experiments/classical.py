@@ -5,6 +5,7 @@ in the standard-library-only test environment.
 """
 import csv
 import math
+from contextlib import ExitStack
 
 from ..control.path_follower import Follower
 from ..drive import DifferentialDrive, ZERO_MOTION
@@ -37,7 +38,10 @@ def run(args, run_dir, scenario, plan, metadata, result):
             result.update(status="scene_prepared", physics_executed=False)
             return
         configure_seed(42)
-        sim = SimulationContext(SimulationCfg(device=args.device, dt=DT, create_stage_in_memory=False))
+        cfg = SimulationCfg(device=args.device, dt=DT, create_stage_in_memory=False)
+        if args.lidar:
+            cfg.enable_scene_query_support = True
+        sim = SimulationContext(cfg)
         if sim.stage is not stage:
             raise RuntimeError("SimulationContext did not attach to copied scene")
         # Same readback approach as the validated GA probe. GPU direct API
@@ -83,7 +87,27 @@ def run(args, run_dir, scenario, plan, metadata, result):
         pos = neg = 0.0
         render = bool(args.render)
         max_steps = round(args.timeout_s/dt)+settle_steps
-        with (run_dir/"trajectory.csv").open("w", newline="", encoding="utf-8") as stream:
+        with ExitStack() as stack:
+            overlay = None
+            if args.draw_navigation:
+                from ..simulation.navigation_overlay import NavigationOverlay, kit_draw
+
+                overlay = NavigationOverlay(kit_draw(), plan.waypoints, previous, args.ray_step)
+                stack.callback(overlay.clear)
+                # Set an initial overview once. The user can freely orbit or zoom.
+                sim.set_camera_view(eye=(1.0, -7.0, 16.0), target=(1.0, 0.0, 0.0))
+                metadata["navigation_overlay"] = {"ray_step": args.ray_step, "backend": "isaacsim.util.debug_draw"}
+                print("Viewport: green A*, yellow trail, cyan rays, red hits", flush=True)
+            recorder = None
+            if args.lidar:
+                from ..sensors.physx import live_raycast
+                from ..sensors.recording import PhysxRecorder
+
+                scans = stack.enter_context((run_dir/"scans.jsonl").open("x", encoding="utf-8"))
+                recorder = PhysxRecorder(scans, dt, live_raycast(ROBOT))
+                metadata["lidar"] = recorder.info
+                write_json(run_dir/"metadata.json", metadata)
+            stream = stack.enter_context((run_dir/"trajectory.csv").open("w", newline="", encoding="utf-8"))
             writer = csv.writer(stream)
             writer.writerow(["sim_s", "phase", "x_m", "y_m", "z_m", "heading_rad",
                              "roll_rad", "pitch_rad", "waypoint_index",
@@ -99,9 +123,16 @@ def run(args, run_dir, scenario, plan, metadata, result):
                     target_cmd = follower.target(*current[:2], current[3], drive.current)
                 tracks = drive.step(target_cmd, dt)
                 pos, neg = tracks.pos_x_mps, tracks.neg_x_mps
-                sim.step(render=render)
+                # In overlay mode render once, after submitting this step's scan.
+                sim.step(render=render and overlay is None)
                 states = read_states()
                 current = pose(states["body"])
+                if recorder is not None:
+                    scan = recorder.step(i+1, states["body"])
+                    if overlay is not None and scan is not None:
+                        overlay.update(scan)
+                if overlay is not None:
+                    sim.render()
                 elapsed = (i+1)*dt
                 travel += math.dist(previous, current[:2])
                 clear = scenario.center_clearance(current[:2])-scenario.body_radius
@@ -134,6 +165,10 @@ def run(args, run_dir, scenario, plan, metadata, result):
                                   max_tilt_deg=max_tilt, max_fixed_joint_gap_m=max_gap)
                 if status != "timeout":
                     break
+            if recorder is not None:
+                result["lidar"] = recorder.finish()
+            if overlay is not None:
+                result["overlay_frames"] = overlay.frames
         result.update(status=status, success=status=="goal_reached", elapsed_sim_s=elapsed,
                       travelled_m=travel, final_pose=list(current),
                       goal_error_m=math.dist(previous, scenario.goal),
