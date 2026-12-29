@@ -22,8 +22,10 @@
 Навигация по-прежнему использует известную карту и ground-truth позу PhysX.
 Опция `--lidar` добавляет запись плоских сканов. На хосте их можно
 проверять и публиковать в ROS 2. В паре физических CPU-заездов траектории
-с LiDAR и без него совпали побайтно. Визуализацию и обмен по ROS 2
-ещё предстоит проверить. IMU, оценка позы, PPO и перенос на борт впереди.
+с LiDAR и без него совпали побайтно. В окне Kit проверена отрисовка
+плана, следа и 1892 сканов. Файлы сканов с отрисовкой и без неё идентичны.
+[Результаты четырёх заездов](reports/lidar_navigation_2026-12-29.md).
+Проверка ROS 2 с подписчиком, IMU, оценка позы, PPO и перенос на борт впереди.
 Геометрический контроль зазора не заменяет измерение контактов.
 Масса 50 кг — предварительный параметр симуляционной модели, не измеренная
 масса реального робота.
@@ -36,7 +38,7 @@ ugv-route-planning/
 │   ├── planning/            # scenario.py, astar.py
 │   ├── control/             # path_follower.py
 │   ├── drive/               # interface.py, physx_backend.py
-│   ├── simulation/          # scene.py, pose.py
+│   ├── simulation/          # scene.py, pose.py, navigation_overlay.py
 │   ├── sensors/             # сканы, запросы PhysX, запись, XY-эталон
 │   ├── ros2/                # публикация наблюдений на хосте
 │   ├── experiments/         # classical.py, kinematic.py, provenance.py
@@ -109,6 +111,7 @@ cd /workspace/isaaclab
 
 | Документ | Назначение |
 |---|---|
+| [lidar_navigation](reports/lidar_navigation_2026-12-29.md) | LiDAR, отрисовка в Kit, повторяемость и пограничные случаи |
 | [agro_field_classical](reports/agro_field_classical.md) | Поле, A*, запуск, физические метрики |
 | [drive_interface](reports/drive_interface.md) | Команды привода, калибровка и проверка рефакторинга |
 | [isaaclab_3_0_0_migration](reports/isaaclab_3_0_0_migration_2026-11-05.md) | Переход EA → GA и проверенные версии |

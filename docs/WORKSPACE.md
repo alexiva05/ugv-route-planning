@@ -67,6 +67,9 @@ SHA-256: `45f80a229b406570b31eca00e4ce6b2f394957ec05db890b537455ae3df8173a`.
 - `drive/physx_backend.py`: запись локальных скоростей гусениц в USD.
 - `simulation/scene.py`: композиция поля и копирование USD.
 - `simulation/pose.py`: преобразования PhysX pose/anchor.
+- `simulation/navigation_overlay.py` рисует план, след и текущий скан в Kit.
+  Запуск `scripts/show_navigation.sh` сохраняет результаты в `agro_field_classical/` и
+  записывает количество обновлений в `result.json` в поле `overlay_frames`.
 - `experiments/classical.py`: последовательность шагов физического заезда.
 - `experiments/kinematic.py`: автономная проверка следования.
 - `experiments/provenance.py`: снимок кода по относительным путям и хеши.
