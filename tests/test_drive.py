@@ -10,7 +10,7 @@ from ugv_route_planning.drive import (
     DifferentialDrive, DriveProfile, MemoryTrackBackend, MotionCommand, TrackCommand,
     STAGE3_PROFILE, ZERO_MOTION, ZERO_TRACKS,
 )
-from ugv_route_planning.physx_drive import PhysxSurfaceVelocityBackend
+from ugv_route_planning.drive.physx_backend import PhysxSurfaceVelocityBackend
 
 
 class DriveTests(unittest.TestCase):

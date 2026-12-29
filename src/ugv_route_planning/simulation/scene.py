@@ -1,12 +1,13 @@
 """USD composition helpers. Import only with Isaac/OpenUSD available."""
 from __future__ import annotations
 
-import hashlib
 import math
 import shutil
 from pathlib import Path
 
 from pxr import Gf, PhysxSchema, Usd, UsdGeom, UsdPhysics
+
+from ..filesystem import sha256
 
 SCENE_SHA = "45f80a229b406570b31eca00e4ce6b2f394957ec05db890b537455ae3df8173a"
 ROBOT = "/World/UGV"
@@ -14,14 +15,6 @@ FIELD = "/World/AgroField"
 TRACKS = {side: f"{ROBOT}/Colliders/TrackCollider_{side}" for side in ("PosX", "NegX")}
 GROUND = "/World/GroundPlane"
 DT = 1.0 / 60.0
-
-
-def sha256(path):
-    digest = hashlib.sha256()
-    with Path(path).open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def copy_inputs(source, field, scenario_path, run_dir):

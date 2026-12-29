@@ -1,13 +1,13 @@
 """PhysX surface drive adapter for the validated stage-3 USD scene.
 
-Receive existing USD attributes configured by agro_scene.compose. Inject
+Receive existing USD attributes configured by simulation.scene.compose. Inject
 Gf.Vec3f at runtime so that adapter unit tests need no OpenUSD installation.
 """
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 
-from .drive import TrackCommand
+from .interface import TrackCommand
 
 
 class PhysxSurfaceVelocityBackend:

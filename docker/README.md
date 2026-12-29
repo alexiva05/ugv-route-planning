@@ -1,154 +1,131 @@
-# Контейнер ВКР
+# Контейнер ВКР — Isaac Lab 3.0.0 GA
 
-Рабочий контейнер и образ: `isaac-lab-base-vkr`. Compose-проект: `ugv-vkr`.
-Запуск использует штатный `IsaacLab/docker/container.py`, профиль `base`,
-`--suffix vkr` и единственное дополнение `compose.vkr.yaml`.
-Контейнер собирается из Dockerfile Isaac Lab и не требует другого запущенного контейнера.
+Проверенная рабочая среда (21.12.2026):
 
-Проверенный checkout Isaac Lab: `v3.0.0-EA`, коммит
-`ae37b028ea415c91ea2bc32609efcd759ed2b974`.
-В его `docker/.env.base` задан Isaac Sim `6.1.0`.
-Пользователь образа имеет UID/GID 1000, совпадающие с владельцем каталогов
-на текущем хосте. На другом компьютере нужно проверить права на эти каталоги.
+| Компонент | Значение |
+|---|---|
+| Isaac Lab checkout | `~/robotics/IsaacLab-3.0.0` |
+| Isaac Lab commit | `e3f7d9ff1f5d7f8280de3ece9000b7117f66bcf4` |
+| Isaac Sim | 6.2.0 |
+| Compose project | `ugv-vkr-3-0-0` |
+| Контейнер | `isaac-lab-base-vkr-3-0-0` |
+| Образ | `isaac-lab-base-vkr-3-0-0:latest` |
+| Дополнение Compose | `docker/compose.vkr-3.0.0.yaml` |
+| Python | `/workspace/isaaclab/isaaclab.sh -p` (venv контейнера) |
 
-## Каталоги
+Исторический EA checkout `~/robotics/IsaacLab`,
+`compose.vkr.yaml` и контейнер `isaac-lab-base-vkr` оставлены для старых
+экспериментов; не использовать их для новых запусков.
+Проверенные исторические ID образов и версии указаны в
+[отчёте миграции](../reports/isaaclab_3_0_0_migration_2026-11-05.md).
 
-Репозитории и данные расположены рядом:
+## Запуск существующего контейнера
 
-```text
-~/robotics/
-├── IsaacLab/
-├── ugv-route-planning/
-└── research-data/
-```
-
-| Каталог хоста | Путь в контейнере |
-| --- | --- |
-| `ugv-route-planning/` | `/workspace/ugv-route-planning` |
-| `research-data/` | `/workspace/research-data` |
-| `IsaacLab/source/` | `/workspace/isaaclab/source` |
-| `IsaacLab/scripts/` | `/workspace/isaaclab/scripts` |
-| `IsaacLab/docs/` | `/workspace/isaaclab/docs` |
-| `IsaacLab/tools/` | `/workspace/isaaclab/tools` |
-
-Все перечисленные подключения разрешают чтение и запись. Весь каталог
-IsaacLab целиком не монтируется: остальные файлы находятся в образе.
-Результаты экспериментов сохраняйте в `/workspace/research-data/runs/`.
-Кэши, служебные данные и стандартные журналы Isaac Lab/Isaac Sim находятся
-в отдельных именованных томах Docker с префиксом `ugv-vkr_`.
-
-## Создание или обновление контейнера
-
-На хосте нужны Docker с Compose, NVIDIA Container Toolkit, драйвер NVIDIA
-и графическая сессия с доступным X11. На текущей машине проверялся `DISPLAY=:1`;
-при запуске используйте значение текущей сессии, не задавайте его жёстко.
-
-В терминале Ubuntu, вне контейнера:
+На хосте Ubuntu:
 
 ```bash
-cd "$HOME/robotics/IsaacLab"
-./docker/container.py start base \
-  --files ../../ugv-route-planning/docker/compose.vkr.yaml \
-  --suffix vkr
+docker ps -a --filter name=isaac-lab-base-vkr-3-0-0
+docker start isaac-lab-base-vkr-3-0-0   # только если остановлен
+docker exec -it isaac-lab-base-vkr-3-0-0 bash
 ```
 
-При первом запросе X11 forwarding ответьте `y`. Настройка хранится локально
-в `IsaacLab/docker/.container.cfg`. Скрипт подключает X11 и файл авторизации;
-GPU подключается штатным Compose-файлом Isaac Lab.
-`start` может пересобрать образ и пересоздать контейнер; изменения,
-сделанные только внутри файловой системы контейнера, при этом теряются.
-Bind mounts и именованные тома сохраняются.
+Изнутри: `exit` завершает только оболочку.
 
-Посмотреть конфигурацию без создания контейнера:
+## Создание/обновление контейнера (если нужно)
 
-```bash
-./docker/container.py config base \
-  --files ../../ugv-route-planning/docker/compose.vkr.yaml \
-  --suffix vkr
-```
-
-Команда `config` показывает основные настройки; X11-файл штатный помощник
-добавляет отдельно при `start`.
-
-## Вход и GUI
+Нужны Docker Compose, NVIDIA Container Toolkit, рабочий драйвер и X11
+для GUI. Не пересобирайте запущенный проверенный контейнер без причины.
 
 На хосте:
 
 ```bash
-cd "$HOME/robotics/IsaacLab"
-./docker/container.py enter base --suffix vkr
+mkdir -p "$HOME/robotics/research-data/runs/isaaclab-3.0.0"
+cd "$HOME/robotics/IsaacLab-3.0.0"
+./docker/container.py config base \
+  --files ../../ugv-route-planning/docker/compose.vkr-3.0.0.yaml \
+  --suffix vkr-3-0-0
+
+./docker/container.py start base \
+  --files ../../ugv-route-planning/docker/compose.vkr-3.0.0.yaml \
+  --suffix vkr-3-0-0
 ```
+
+При первом запросе X11 forwarding ответьте y. Используется актуальный DISPLAY.
+start может пересобрать образ и пересоздать контейнер; файлы, находящиеся
+только внутри него, не считаются сохранёнными данными.
+
+Для штатного входа:
+```bash
+./docker/container.py enter base --suffix vkr-3-0-0
+```
+
+## Пути (главное отличие от EA)
+
+`ugv-route-planning` и `research-data` смонтированы только для чтения,
+а вложенный `/workspace/research-data/runs` — отдельный writable mount
+в `~/robotics/research-data/runs/isaaclab-3.0.0`.
+Редактировать код и выполнять Git следует на хосте.
+Подробная карта: [WORKSPACE](../docs/WORKSPACE.md).
+
+## Isaac / запуск сценариев
 
 Внутри контейнера:
-
-```bash
-/workspace/ugv-route-planning/scripts/gui.sh
-```
-
-Сценарий запускает пример `create_empty.py` через Python Isaac Sim и
-AppLauncher, с визуализацией Kit. Он также включает `omni.kit.menu.file`,
-чтобы меню **File → Save As…** было доступно при каждом таком запуске.
-Наличие меню зависит от успешной загрузки расширения; ошибки видны в консоли.
-
-Зависимости этой Docker-сборки установлены в Python Isaac Sim. `uv` для
-этого запуска не требуется. Для собственного Python-сценария, использующего
-AppLauncher, команда имеет вид:
 
 ```bash
 cd /workspace/isaaclab
-/isaac-sim/python.sh /workspace/ugv-route-planning/scripts/ИМЯ_СКРИПТА.py \
-  --viz kit --kit_args="--enable omni.kit.menu.file"
+./isaaclab.sh -p -c "import isaaclab; print(isaaclab.__file__)"
+nvidia-smi
 ```
 
-Замените `ИМЯ_СКРИПТА.py` именем существующего сценария.
+Python-зависимости находятся в виртуальном окружении GA.
+Прямой `/isaac-sim/python.sh` для Isaac Lab сценариев приводил к
+ModuleNotFoundError. Не устанавливайте заново зависимости в контейнер.
 
-## Проверка данных
-
-Внутри контейнера:
+Основной заезд:
 
 ```bash
-nvidia-smi
-ls -lah /workspace/research-data/assets/ugv/working
+./isaaclab.sh -p /workspace/ugv-route-planning/scripts/run_agro_field.py \
+  --viz kit --device cpu --render
 ```
 
-В GUI загрузите модель из этого каталога. Для проверки записи используйте
-**File → Save As…** и сохраните копию под новым именем, например
-`/workspace/research-data/assets/ugv/working/ugv_save_test.usd`.
-На хосте файл появится в `~/robotics/research-data/assets/ugv/working/`.
+Для вычисления без окна: `--viz none --device cpu`.
+Для открытия уже существующего USD без контроллера:
 
-Пользователь подтвердил запуск GUI, загрузку модели и появление сохранённого
-USD-файла на хосте. В той сессии меню File включалось через Script Editor;
-`gui.sh` закрепляет включение того же расширения при старте. Автоматический
-старт расширения в `gui.sh` требует проверки при следующем запуске GUI.
+```bash
+cd /isaac-sim
+./isaac-sim.sh
+```
 
-## Остановка и повторный запуск
+В GUI File → Open выберите рабочую сцену или `scene_copy/` конкретного
+заезда. Не сохраняйте изменения поверх исходника или законченного прогона.
+Если нужно сохранить экспериментальную копию, создайте новый writable
+каталог в runs и сохраните рядом все необходимые зависимости.
+
+`scripts/gui.sh` также запускает пустую сцену через launcher GA
+(интеграционную проверку этого обновлённого helper ещё предстоит выполнить).
+
+Исторический диагностический probe (при необходимости):
+
+```bash
+cd /workspace/isaaclab
+./isaaclab.sh -p /workspace/ugv-route-planning/scripts/ugv_programmed_probe.py \
+  --viz none --motion sequence --device cpu
+```
+
+## Остановка и воспроизводимость
 
 На хосте:
 
 ```bash
-docker stop isaac-lab-base-vkr
-docker start isaac-lab-base-vkr
+docker stop isaac-lab-base-vkr-3-0-0
+docker inspect --format '{{.Image}}' isaac-lab-base-vkr-3-0-0
 ```
 
-`exit` завершает только оболочку, открытую через `enter`.
-После перезагрузки хоста временный X11-файл может исчезнуть. Если обычный
-`docker start` не может подключить его, повторите команду `container.py start`
-с тем же дополнением и суффиксом, затем выполните `enter`.
+Для обычной остановки используйте docker stop: container.py stop в этой
+версии вызывает compose down --volumes и может удалить тома.
+При проблемах с X11 после перезагрузки возобновите штатный start
+с теми же GA-параметрами.
 
-Для обычной остановки используйте `docker stop`: в этой версии
-`container.py stop` вызывает `docker compose down --volumes` и удаляет тома.
-
-## Воспроизводимость
-
-Сохраняйте код и настройки в Git, модели и результаты — в `research-data`.
-Для каждого эксперимента заполните `configs/experiment.example.yaml`:
-коммиты проекта и Isaac Lab, фактический образ, seed, данные и команду запуска.
-ID образа работающего контейнера можно получить на хосте:
-
-```bash
-docker inspect --format '{{.Image}}' isaac-lab-base-vkr
-```
-
-Для переноса окружения сохраните проверенный образ в архив или реестр:
-одно имя `:latest` не фиксирует его содержимое. Кэши Docker можно восстановить;
-уникальные сцены, checkpoint и результаты должны иметь резервную копию.
+Фактический ID образа, коммиты, seed, входы, параметры и команда
+сохраняются в паспорте [experiment.example.yaml](../configs/experiment.example.yaml).
+Текущее имя latest само по себе не фиксирует версию.

@@ -23,11 +23,11 @@ PhysxSurfaceVelocityBackend   MemoryTrackBackend (offline)
          PhysX
 ```
 
-- `src/ugv_route_planning/drive.py` — без Isaac и ROS:
+- `src/ugv_route_planning/drive/interface.py` — без Isaac и ROS:
   неизменяемые команды, параметры профиля, ограничения,
   плавный разгон/торможение, дифференциальное смешивание,
   немедленная команда нулевой скорости при остановке.
-- `src/ugv_route_planning/physx_drive.py` — единственная точка записи
+- `src/ugv_route_planning/drive/physx_backend.py` — единственная точка записи
   команд на две USD-гусеницы во время заезда. Использует
   уже подготовленные `physxSurfaceVelocity:surfaceVelocity` и локальную +Y.
 - `Follower.target(x, y, heading, applied)` выдаёт команды корпуса,
@@ -84,15 +84,16 @@ python3 scripts/plan_agro_field.py --output-dir /tmp/agro-drive-refactor
 Исторические probe и teleop оставлены как независимые калибровочные
 скрипты, а не перенесены в новый интерфейс.
 
-Следующий физический контроль: из GA-контейнера
+## Фактическая проверка
 
-```bash
-cd /workspace/isaaclab
-./isaaclab.sh -p /workspace/ugv-route-planning/scripts/run_agro_field.py \
-  --viz kit --device cpu --render \
-  --output-dir /workspace/research-data/runs/agro_field_classical_drive
-```
+21.12.2026 выполнен повторный CPU-заезд `20261221T153951_498921Z`.
+`result.json` полностью совпал с первым физическим заездом,
+а все 1894 записи CSV совпали по исходным столбцам. Для новых двух
+столбцов команды справедливы PosX = v+0,4w и NegX = v-0,4w с нулевой
+численной невязкой. Ошибка цели 0,056448 м. Исходная модель неизменна.
 
-Сравниваем с прежним физическим baseline: goal_reached, пройденные
-точки, ошибка цели, траектория, команды гусениц. В этой среде Docker
-недоступен, поэтому новый физический заезд пока не выполнен.
+В текущей структуре файлов интерфейс размещён в пакете drive;
+`from ugv_route_planning.drive import MotionCommand, DifferentialDrive`
+остаётся рабочим публичным импортом. Рефакторинг структуры прошёл
+34 автономных теста; новый физический заезд необходим отдельно.
+Инструкция запуска: [README](../README.md).
