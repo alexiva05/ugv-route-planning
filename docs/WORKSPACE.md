@@ -82,12 +82,18 @@ SHA-256: `45f80a229b406570b31eca00e4ce6b2f394957ec05db890b537455ae3df8173a`.
 - `docs/thesis`: материалы ВКР, не runtime.
 
 - `sensors/` содержит сбор и запись сканов, а также автономный XY-эталон.
-- `ros2/bridge.py` публикует данные на хосте. ROS не нужен в контейнере.
+- `localization/` содержит счисление пути и калибровку гироскопа.
+- `experiments/sensor_replay.py` синхронизирует гироскоп, одометрию и сканы.
+- `ros2/bridge.py` публикует данные в ROS 2. Проверки проходят в контейнере
+  Jazzy, отдельно от Isaac Lab. Журналы `scripts/check_ros2_live.sh`
+  сохраняются в `research-data/runs/isaaclab-3.0.0/ros-live-*/`.
+  `ros.log` лежит рядом с каталогом UTC. Для анализа точек передайте
+  сам каталог UTC команде `python3 scripts/audit_waypoints.py`.
 - `scripts/check_lidar_isaac.sh` пишет пары запусков в отдельные
   `research-data/runs/isaaclab-3.0.0/lidar-ab-*/{baseline,lidar}/<UTC>/`.
   [Команды и форматы](SENSORS.md). Файлы сканов храним вне Git.
 
-Модули localization/rl создаём по мере реализации. Логику в CLI не дублируем.
+Модуль RL создаём по мере реализации. Логику в CLI не дублируем.
 
 ## Что считать копиями и как их хранить
 
