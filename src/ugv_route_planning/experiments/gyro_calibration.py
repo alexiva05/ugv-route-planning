@@ -17,15 +17,19 @@ DT = 1 / HZ
 MAX_STD_RAD_S = math.radians(0.01)
 
 
+def observation(step, row):
+    if int(row["stamp_ns"]) != round(step * DT * 1e9):
+        raise ValueError(f"Unexpected gyro timestamp at step {step}")
+    command = MotionCommand(float(row["forward_command_mps"]), float(row["yaw_command_rad_s"]))
+    wz = float(row["wz_rad_s"])
+    if not math.isfinite(wz):
+        raise ValueError("Invalid gyro sample")
+    return command, wz
+
+
 def observations(rows):
     for step, row in enumerate(rows, 1):
-        if int(row["stamp_ns"]) != round(step * DT * 1e9):
-            raise ValueError(f"Unexpected gyro timestamp at step {step}")
-        command = MotionCommand(float(row["forward_command_mps"]), float(row["yaw_command_rad_s"]))
-        wz = float(row["wz_rad_s"])
-        if not math.isfinite(wz):
-            raise ValueError("Invalid gyro sample")
-        yield command, wz
+        yield observation(step, row)
 
 
 def evaluate(rows, reference, start, steps):
