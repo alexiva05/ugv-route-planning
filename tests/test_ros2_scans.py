@@ -1,5 +1,6 @@
 import importlib.util
 import math
+import struct
 import sys
 import unittest
 from pathlib import Path
@@ -38,6 +39,29 @@ class RosTests(unittest.TestCase):
         self.assertEqual(laser.ranges[0], math.inf)
         self.assertAlmostEqual(laser.ranges[1], 0.8)
 
+    def assert_laser_wire_values(self, source, received):
+        # LaserScan scalars are float32 on the wire, Python float is binary64.
+        # Compare exactly after one independent round to the declared wire type.
+        for key in ("angle_min", "angle_max", "angle_increment", "time_increment",
+                    "scan_time", "range_min", "range_max"):
+            expected = struct.unpack("<f", struct.pack("<f", getattr(source, key)))[0]
+            self.assertEqual(getattr(received, key), expected, key)
+        for key in ("header", "ranges", "intensities"):
+            self.assertEqual(getattr(received, key), getattr(source, key), key)
+
+    def test_float32_rounding_still_rejects_changed_angle(self):
+        from array import array
+        source = Obj(header=Obj(), intensities=[])
+        pose = Obj(header=Obj(), pose=Obj(position=Obj(), orientation=Obj()))
+        populate(self.scan, source, pose, transform(), transform(), Obj(clock=Obj()))
+        wire = Obj(**{k: array("f", [v])[0] if isinstance(v, float) else v
+                      for k,v in vars(source).items()})
+        self.assertNotEqual(source.angle_min, wire.angle_min)
+        self.assert_laser_wire_values(source, wire)
+        wire.angle_min += 2**-22  # one float32 step near -pi
+        with self.assertRaisesRegex(AssertionError, "angle_min"):
+            self.assert_laser_wire_values(source, wire)
+
     @unittest.skipUnless(importlib.util.find_spec("rclpy"), "requires ROS 2")
     def test_ros_serialization(self):
         from geometry_msgs.msg import PoseStamped, TransformStamped
@@ -48,4 +72,9 @@ class RosTests(unittest.TestCase):
         messages = LaserScan(), PoseStamped(), TransformStamped(), TransformStamped(), Clock()
         populate(self.scan, *messages)
         for msg in messages:
-            self.assertEqual(deserialize_message(serialize_message(msg), type(msg)), msg)
+            with self.subTest(message=type(msg).__name__):
+                received = deserialize_message(serialize_message(msg), type(msg))
+                if isinstance(msg, LaserScan):
+                    self.assert_laser_wire_values(msg, received)
+                else:
+                    self.assertEqual(received, msg)

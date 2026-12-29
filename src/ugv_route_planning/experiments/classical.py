@@ -88,6 +88,15 @@ def run(args, run_dir, scenario, plan, metadata, result):
         render = bool(args.render)
         max_steps = round(args.timeout_s/dt)+settle_steps
         with ExitStack() as stack:
+            comparison = None
+            if args.gyro:
+                from ..sensors.lidar import ros_base_pose
+                from .gyro_comparison import Comparison
+
+                gyro_log = stack.enter_context((run_dir/"gyro.csv").open("x", newline="", encoding="utf-8"))
+                comparison = Comparison(gyro_log, scenario, ros_base_pose(states["body"])[3:], dt, args.bias_deg_s)
+                metadata["gyro_comparison"] = comparison.config
+                write_json(run_dir/"metadata.json", metadata)
             overlay = None
             if args.draw_navigation:
                 from ..simulation.navigation_overlay import NavigationOverlay, kit_draw
@@ -134,6 +143,8 @@ def run(args, run_dir, scenario, plan, metadata, result):
                 if overlay is not None:
                     sim.render()
                 elapsed = (i+1)*dt
+                if comparison is not None:
+                    comparison.step(round(elapsed*1e9), drive.current, ros_base_pose(states["body"]))
                 travel += math.dist(previous, current[:2])
                 clear = scenario.center_clearance(current[:2])-scenario.body_radius
                 min_clearance = min(min_clearance, clear)
@@ -169,6 +180,8 @@ def run(args, run_dir, scenario, plan, metadata, result):
                 result["lidar"] = recorder.finish()
             if overlay is not None:
                 result["overlay_frames"] = overlay.frames
+            if comparison is not None:
+                result["gyro_comparison"] = comparison.summary()
         result.update(status=status, success=status=="goal_reached", elapsed_sim_s=elapsed,
                       travelled_m=travel, final_pose=list(current),
                       goal_error_m=math.dist(previous, scenario.goal),

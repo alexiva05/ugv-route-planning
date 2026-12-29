@@ -33,6 +33,8 @@ def main():
     parser.add_argument("--timeout-s", type=float, default=400)
     parser.add_argument("--render", action="store_true", help="Render every physics step (GUI)")
     parser.add_argument("--lidar", action="store_true", help="Record a 10 Hz planar PhysX scan (CPU)")
+    parser.add_argument("--gyro", action="store_true", help="Log virtual gyro and passive motion estimates")
+    parser.add_argument("--bias-deg-s", type=float, default=0.0, help="Constant simulated Z gyro bias")
     parser.add_argument("--draw-navigation", action="store_true",
                         help="Show the A* plan, driven trail and LiDAR in the Kit viewport")
     parser.add_argument("--ray-step", type=int, default=5,
@@ -42,6 +44,10 @@ def main():
     args = parser.parse_args()
     if not math.isfinite(args.timeout_s) or args.timeout_s <= 0:
         parser.error("--timeout-s must be finite and positive")
+    if not math.isfinite(args.bias_deg_s) or (args.bias_deg_s and not args.gyro):
+        parser.error("--bias-deg-s requires --gyro and a finite bias")
+    if args.gyro and args.prepare_only:
+        parser.error("--gyro requires a physics run")
     if args.lidar and (args.prepare_only or args.device != "cpu"):
         parser.error("--lidar requires a physics run with --device cpu")
     if args.draw_navigation and not (args.render and args.lidar and "kit" in (args.visualizer or ())):
