@@ -33,7 +33,9 @@ def main():
     parser.add_argument("--timeout-s", type=float, default=400)
     parser.add_argument("--render", action="store_true", help="Render every physics step (GUI)")
     parser.add_argument("--lidar", action="store_true", help="Record a 10 Hz planar PhysX scan (CPU)")
-    parser.add_argument("--gyro", action="store_true", help="Log virtual gyro and passive motion estimates")
+    parser.add_argument("--pose-source", choices=("physx", "odometry"), default="physx",
+                        help="Pose for waypoint control (default: physx). Odometry enables --gyro")
+    parser.add_argument("--gyro", action="store_true", help="Log virtual gyro and motion estimates")
     parser.add_argument("--live-sensors", action="store_true",
                         help="Flush every gyro sample and pace the simulation for an external reader")
     parser.add_argument("--bias-deg-s", type=float, default=0.0, help="Constant simulated Z gyro bias")
@@ -44,6 +46,8 @@ def main():
     parser.add_argument("--prepare-only", action="store_true", help="Compose and validate USD, no physics")
     AppLauncher.add_app_launcher_args(parser)
     args = parser.parse_args()
+    if args.pose_source == "odometry":
+        args.gyro = True
     if not math.isfinite(args.timeout_s) or args.timeout_s <= 0:
         parser.error("--timeout-s must be finite and positive")
     if not math.isfinite(args.bias_deg_s) or (args.bias_deg_s and not args.gyro):
@@ -62,7 +66,8 @@ def main():
     run_dir.mkdir(parents=True, exist_ok=False)
     print(f"Run directory: {run_dir}", flush=True)
     result = {"mode": "isaac_physx", "status": "initializing", "success": False,
-              "physics_executed": False, "contact_events_measured": False, "seed": 42}
+              "physics_executed": False, "contact_events_measured": False, "seed": 42,
+              "pose_source": args.pose_source}
     app = None
     code = 1
     try:
@@ -75,7 +80,9 @@ def main():
             "source_scene": str(args.scene), "source_sha256": sha(args.scene),
             "field_sha256": sha(args.field), "scenario_sha256": sha(args.scenario),
             "command": sys.argv, "seed": 42, "device_requested": args.device,
-            "timeout_s": args.timeout_s, "pose_source": "live PhysX rigid body transforms",
+            "timeout_s": args.timeout_s, "pose_source": args.pose_source,
+            "reference_pose": "live PhysX rigid body transforms",
+            "goal_radius_m": scenario.goal_radius,
             "yaw_convention": "CCW from +X, visual front local +Y",
             "drive": "DifferentialDrive + PhysxSurfaceVelocityBackend",
             "drive_profile": asdict(STAGE3_PROFILE),

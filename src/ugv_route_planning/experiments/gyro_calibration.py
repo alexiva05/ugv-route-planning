@@ -8,13 +8,9 @@ from ..drive import MotionCommand
 from ..geometry import wrap
 from ..localization.dead_reckoning import Pose2D
 from ..localization.gyro_bias import stationary_bias
+from ..localization.odometry import DT, HZ, MAX_STD_RAD_S
 from ..planning.scenario import Scenario
 from .provenance import sha
-
-HZ = 60
-DT = 1 / HZ
-# Simulation-only dispersion guard. Does not detect uniform external rotation.
-MAX_STD_RAD_S = math.radians(0.01)
 
 
 def observation(step, row):

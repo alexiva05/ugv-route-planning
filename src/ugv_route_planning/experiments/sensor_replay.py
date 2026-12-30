@@ -6,21 +6,14 @@ import time
 from dataclasses import dataclass
 
 from ..localization.dead_reckoning import FORWARD_GAIN, Pose2D
-from ..localization.gyro_bias import stationary_bias
+from ..localization.odometry import CalibratedOdometry, DT, Estimate, HZ
 from ..planning.scenario import Scenario
 from ..sensors.lidar import BASE_FRAME, Scan, sample_stride
 from ..sensors.recording import profile, read_scans
-from .gyro_calibration import DT, HZ, MAX_STD_RAD_S, observation
+from .gyro_calibration import observation
 from .provenance import sha
 
 STRIDE = sample_stride(DT)
-
-
-@dataclass(frozen=True)
-class Estimate:
-    pose: Pose2D
-    forward: float
-    yaw_rate: float
 
 
 @dataclass(frozen=True)
@@ -36,8 +29,7 @@ def synchronize(rows, scans, start, steps):
     if steps is not None and (type(steps) is not int or steps <= HZ):
         raise ValueError("Expected a complete calibration interval and motion data")
     scans = iter(scans)
-    pose = start
-    window = []
+    estimator = CalibratedOdometry(start)
     step = 0
     for step, row in enumerate(rows, 1):
         if steps is not None and step > steps:
@@ -47,14 +39,7 @@ def synchronize(rows, scans, start, steps):
         rates = float(row["wx_rad_s"]), float(row["wy_rad_s"]), wz
         if not all(map(math.isfinite, rates)):
             raise ValueError(f"Invalid angular velocity at step {step}")
-        odom = None
-        if step <= HZ:
-            window.append((command, wz))
-            if step == HZ:
-                bias = stationary_bias(window, max_std_rad_s=MAX_STD_RAD_S)
-        else:
-            pose = pose.advance(DT, command, wz - bias)
-            odom = Estimate(pose, FORWARD_GAIN * command.forward_mps, wz - bias)
+        odom = estimator.step(command, wz)
         scan = None
         if step % STRIDE == 0:
             scan = next(scans, None)

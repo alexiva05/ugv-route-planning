@@ -11,8 +11,19 @@ from contextlib import ExitStack
 from ..control.path_follower import Follower
 from ..drive import DifferentialDrive, ZERO_MOTION
 from ..drive.physx_backend import PhysxSurfaceVelocityBackend
+from ..localization.dead_reckoning import Pose2D
+from ..localization.odometry import CalibratedOdometry, DT as ODOM_DT, HZ, MAX_STD_RAD_S
 from ..simulation.pose import pose, anchor
 from .provenance import write_json
+
+
+def control_pose(source, truth, estimator):
+    if source == "physx":
+        return truth[0], truth[1], truth[3]
+    if source != "odometry" or estimator is None or estimator.pose is None:
+        raise ValueError(f"Control pose unavailable: {source}")
+    p = estimator.pose
+    return p.x, p.y, p.yaw
 
 
 def run(args, run_dir, scenario, plan, metadata, result):
@@ -56,7 +67,6 @@ def run(args, run_dir, scenario, plan, metadata, result):
         metadata["device_actual"] = str(sim.device)
         metadata["physics_dt_s"] = sim.get_physics_dt()
         metadata["suppress_readback"] = sim.get_setting("/physics/suppressReadback")
-        write_json(run_dir/"metadata.json", metadata)
         if "cuda" in args.device and metadata["suppress_readback"] is not False:
             raise RuntimeError("GPU readback override lost during reset")
         views = {"body": sim.physics_sim_view.create_rigid_body_view(ROBOT)}
@@ -73,6 +83,8 @@ def run(args, run_dir, scenario, plan, metadata, result):
         dt = sim.get_physics_dt()
         settle_steps = round(1.0/dt)
         follower = Follower(plan.waypoints, profile=drive.profile)
+        metadata["waypoint_tolerance_m"] = follower.waypoint_tolerance
+        write_json(run_dir/"metadata.json", metadata)
         states = read_states()
         current = pose(states["body"])
         previous = current[:2]
@@ -90,13 +102,21 @@ def run(args, run_dir, scenario, plan, metadata, result):
         max_steps = round(args.timeout_s/dt)+settle_steps
         with ExitStack() as stack:
             comparison = None
+            estimator = None
             if args.gyro:
                 from ..sensors.lidar import ros_base_pose
-                from .gyro_comparison import Comparison
+                from .gyro_comparison import Comparison, OdometryLog
 
                 gyro_log = stack.enter_context((run_dir/"gyro.csv").open("x", newline="", encoding="utf-8"))
                 comparison = Comparison(gyro_log, scenario, ros_base_pose(states["body"])[3:], dt, args.bias_deg_s)
                 metadata["gyro_comparison"] = comparison.config
+                if dt != ODOM_DT:
+                    raise ValueError("Calibrated odometry requires 60 Hz")
+                estimator = CalibratedOdometry(Pose2D(*scenario.start, scenario.yaw))
+                metadata["odometry"] = dict(calibration_steps=HZ, max_std_rad_s=MAX_STD_RAD_S,
+                                            initial_pose="scenario start")
+                odom_log = stack.enter_context((run_dir/"odometry.csv").open("x", newline="", encoding="utf-8"))
+                odometry_log = OdometryLog(odom_log)
                 write_json(run_dir/"metadata.json", metadata)
             overlay = None
             if args.draw_navigation:
@@ -136,7 +156,8 @@ def run(args, run_dir, scenario, plan, metadata, result):
                     phase, target_cmd = "settle", ZERO_MOTION
                 else:
                     phase = "stop" if follower.done else "follow"
-                    target_cmd = follower.target(*current[:2], current[3], drive.current)
+                    feedback = control_pose(args.pose_source, current, estimator)
+                    target_cmd = follower.target(*feedback, drive.current)
                 tracks = drive.step(target_cmd, dt)
                 pos, neg = tracks.pos_x_mps, tracks.neg_x_mps
                 # In overlay mode render once, after submitting this step's scan.
@@ -151,7 +172,19 @@ def run(args, run_dir, scenario, plan, metadata, result):
                     sim.render()
                 elapsed = (i+1)*dt
                 if comparison is not None:
-                    comparison.step(round(elapsed*1e9), drive.current, ros_base_pose(states["body"]))
+                    stamp = round(elapsed*1e9)
+                    wz = comparison.step(stamp, drive.current, ros_base_pose(states["body"]))
+                    if estimator is not None:
+                        try:
+                            estimator.step(drive.current, wz)
+                        except ValueError as exc:
+                            result["odometry_error"] = str(exc)
+                            if args.pose_source == "odometry":
+                                raise
+                            # A rejected calibration must not interrupt a passive PhysX run.
+                            estimator = None
+                        if estimator is not None and estimator.pose is not None:
+                            odometry_log.record(stamp, current, estimator.pose, follower.index)
                 if live:
                     gyro_log.flush()
                     # Cap wall-clock speed without changing the PhysX step or catching up in bursts.
@@ -195,6 +228,8 @@ def run(args, run_dir, scenario, plan, metadata, result):
                 result["overlay_frames"] = overlay.frames
             if comparison is not None:
                 result["gyro_comparison"] = comparison.summary()
+            if estimator is not None and odometry_log.samples:
+                result["odometry"] = odometry_log.summary(estimator.bias)
         result.update(status=status, success=status=="goal_reached", elapsed_sim_s=elapsed,
                       travelled_m=travel, final_pose=list(current),
                       goal_error_m=math.dist(previous, scenario.goal),

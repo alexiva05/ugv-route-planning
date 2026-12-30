@@ -50,6 +50,7 @@ class Comparison:
             stats[2] = error
         self.writer.writerow(row)
         self.n += 1
+        return wz
 
     def summary(self):
         if not self.n:
@@ -57,3 +58,27 @@ class Comparison:
         return {"samples": self.n, **{
             k: dict(rmse_xy_m=math.sqrt(square/self.n), max_xy_m=peak, final_xy_m=final)
             for k, (square, peak, final) in self.stats.items()}}
+
+
+class OdometryLog:
+    """Record both poses after each step. Score only integrated estimates."""
+    def __init__(self, stream):
+        self.writer = csv.writer(stream)
+        self.writer.writerow(["stamp_ns", "physx_x_m", "physx_y_m", "physx_yaw_rad",
+                              "odom_x_m", "odom_y_m", "odom_yaw_rad", "waypoint_index"])
+        self.samples = 0
+        self.squared = self.peak = self.final = 0.0
+
+    def record(self, stamp, truth, pose, index):
+        self.writer.writerow([stamp, *truth[:2], truth[3], pose.x, pose.y, pose.yaw, index])
+        if stamp == 1_000_000_000:  # planned initial pose at the end of calibration
+            return
+        self.final = math.hypot(pose.x-truth[0], pose.y-truth[1])
+        self.squared += self.final**2
+        self.peak = max(self.peak, self.final)
+        self.samples += 1
+
+    def summary(self, bias):
+        return dict(samples=self.samples, bias_deg_s=math.degrees(bias),
+                    rmse_xy_m=math.sqrt(self.squared/self.samples), max_xy_m=self.peak,
+                    final_xy_m=self.final)
