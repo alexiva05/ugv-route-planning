@@ -10,6 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/"src"))
 from ugv_route_planning.experiments.provenance import snapshot_code, write_json
+from ugv_route_planning.experiments.crossing import CROSSING_CASES, check_crossing, validate_crossing
 from ugv_route_planning.experiments.route_suite import (
     CASES, LANE_CASES, NOISE_CASES, calibration_window, check_noise, lane_observations,
     measure, noise_summary, scenario_data, validate_lane, validate_pairs,
@@ -44,6 +45,8 @@ def launch(out, case):
         args.append("--lidar-surfaces")
     if case.temporary:
         args.append("--temporary-lane")
+    if case in CROSSING_CASES:
+        args.extend(["--lane-motion", case.name])
     with (out/(case.name+".log")).open("x") as stream:
         code = subprocess.run(args, stdout=stream, stderr=subprocess.STDOUT).returncode
     (out/(case.name+".exit")).write_text(str(code)+"\n")
@@ -55,6 +58,7 @@ def main():
     suite.add_argument("--noise-sweep", action="store_true",
                        help="Both detours with a shared control per route and gyro seeds 42–46")
     suite.add_argument("--lane", action="store_true", help="Clear, stationary and temporary lane obstruction")
+    suite.add_argument("--crossing", action="store_true", help="Fixed and moving kinematic cylinders")
     parser.add_argument("--audit", type=Path, help="Recheck an existing group offline, read-only")
     args = parser.parse_args()
     prefix, cases = ("routes", CASES)
@@ -62,6 +66,8 @@ def main():
         prefix, cases = "noise", NOISE_CASES
     elif args.lane:
         prefix, cases = "lane", LANE_CASES
+    elif args.crossing:
+        prefix, cases = "crossing", CROSSING_CASES
     out = args.audit or prepare(prefix, cases)
     records = {}
     controls = {}
@@ -82,6 +88,8 @@ def main():
                     check_noise(controls[case.route], window, case.noise_seed)
             if args.lane:
                 record["cylinder_scans"] = lane_observations(run, case)
+            if args.crossing:
+                check_crossing(run, case, record)
             record["passed"] = record["passed"] and code == int(case.expected_status != "goal_reached")
             records[name] = record
             if not args.audit:
@@ -98,8 +106,11 @@ def main():
             print(json.dumps(summary, indent=2, allow_nan=False))
         else:
             write_json(out/"summary.json", summary)
-    elif args.lane:
-        validate_lane(records)
+    elif args.lane or args.crossing:
+        if args.lane:
+            validate_lane(records)
+        else:
+            validate_crossing(records)
         if args.audit and json.loads((out/"audit.json").read_text()) != records:
             raise ValueError("Saved lane results differ from replay")
     else:

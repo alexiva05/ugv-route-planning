@@ -216,6 +216,13 @@ def compose(stage, scenario, fixture=None):
     return attrs, frames, info
 
 
+def kinematic_cylinder(stage, fixture):
+    barrel = required(stage, FIELD+"/"+fixture.prim)
+    body = UsdPhysics.RigidBodyAPI.Apply(barrel)
+    body.CreateKinematicEnabledAttr().Set(True)
+    stage.GetRootLayer().Save()
+
+
 def enable_contacts(stage, probe=False):
     """Enable reports on the three rigid bodies in the run copy only."""
     bodies = [ROBOT, *TRACKS.values()]

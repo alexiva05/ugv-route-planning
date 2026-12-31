@@ -82,30 +82,43 @@ def odometry_series(stream):
 
 
 def route_review(folder, mode):
-    from .route_suite import CASES, NOISE_CASES, noise_summary, validate_pairs
+    from .crossing import CROSSING_CASES, positions, validate_crossing
+    from .route_suite import CASES, LANE_CASES, NOISE_CASES, noise_summary, validate_lane, validate_pairs
     profiles = {"routes": tuple(c.name for c in CASES),
                 "noise": tuple(c.name for c in NOISE_CASES),
+                "lane": tuple(c.name for c in LANE_CASES),
+                "crossing": tuple(c.name for c in CROSSING_CASES),
                 "contacts": ("detour",), "gyro": ("baseline", "noise", "settle-offset", "drift"),
                 "obstacles": ("clear", "stop", "detour", "blocked")}[mode]
-    if mode in ("routes", "noise"):
+    audited = mode in ("routes", "noise", "lane", "crossing")
+    if audited:
         records = read(folder/"audit.json")
         if mode == "noise":
             summary = noise_summary(records)
+        elif mode == "lane":
+            validate_lane(records)
+        elif mode == "crossing":
+            validate_crossing(records)
         else:
             validate_pairs(records)
     runs = []
     base = single_run(folder/profiles[0])
     for profile in profiles:
         run = single_run(folder/profile)
-        if mode in ("routes", "noise"):
+        if audited:
             record = records[profile]
-            base = single_run(folder/(record["route"]+("-turn" if mode == "noise" else "-clear")))
+            if mode in ("routes", "noise"):
+                base = single_run(folder/(record["route"]+("-turn" if mode == "noise" else "-clear")))
             if (record["run"] != run.name or sha(run/"odometry.csv") != record["odometry_sha256"]
                     or sha(run/"plan.json") != record["initial_plan_sha256"]):
                 raise ValueError(f"Audit mismatch for {profile}")
         meta = read(run/"metadata.json")
         result = read(run/"result.json")
         settings = meta["gyro_comparison"]
+        if mode in ("lane", "crossing") and (
+                record["settings"]["obstacle_response"] != meta["obstacle_response"]
+                or record["navigation_events"] != result["navigation_events"]):
+            raise ValueError(f"Lane audit mismatch for {profile}")
         if mode == "noise":
             seed = record["noise_seed"]
             if (settings["profile"] != ("noise" if seed is not None else "baseline")
@@ -131,6 +144,12 @@ def route_review(folder, mode):
                          mode=meta.get("obstacle_response"), events=result.get("navigation_events", []),
                          clearance=result["min_geometric_body_clearance_m"], status=result["status"],
                          travelled=result["travelled_m"]))
+        if mode in ("lane", "crossing"):
+            removal = result.get("fixture_removed_after_step")
+            runs[-1].update(removed_s=removal*meta["physics_dt_s"] if removal else None,
+                            cylinder_scans=record["cylinder_scans"])
+        if mode == "crossing":
+            runs[-1]["cylinder"] = positions(run, profile, record["verified_commands"])
     review = dict(mode=mode, field=field(base), runs=runs)
     if mode == "noise":
         review["summary"] = summary

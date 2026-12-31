@@ -7,7 +7,7 @@ import csv
 import math
 import time
 from contextlib import ExitStack
-from dataclasses import asdict
+from dataclasses import asdict, replace
 
 from ..control.obstacle_response import ObstacleResponse
 from ..control.path_follower import Follower
@@ -46,6 +46,12 @@ def run(args, run_dir, scenario, plan, metadata, result):
         world = physical_scene(scenario, args.fixture)
         fixture = world.obstacles[-1] if args.fixture != "clear" else None
         attrs, frames, scene_info = compose(stage, world, fixture)
+        if args.lane_motion:
+            from ..simulation.scene import kinematic_cylinder
+            from .crossing import Crossing
+            motion = Crossing(args.lane_motion)
+            kinematic_cylinder(stage, fixture)
+            metadata["lane_motion"] = asdict(motion)
         if args.contacts:
             from ..simulation.scene import enable_contacts
             metadata["contacts"] = enable_contacts(stage, args.contact_probe)
@@ -86,6 +92,14 @@ def run(args, run_dir, scenario, plan, metadata, result):
                       for side, path in TRACKS.items()})
         if any(view.count != 1 for view in views.values()):
             raise RuntimeError("Expected exactly three rigid bodies")
+        if args.lane_motion:
+            from ..simulation.scene import FIELD
+            barrel = sim.physics_sim_view.create_rigid_body_view(FIELD+"/"+fixture.prim)
+            if barrel.count != 1:
+                raise RuntimeError("Missing kinematic cylinder")
+            barrel_indices = wp.array([0], dtype=wp.int32, device="cpu")
+            barrel_target = wp.array([[*motion.position(0), 0., 0., 0., 1.]], dtype=wp.float32, device="cpu")
+            barrel_xyz = barrel_target.numpy()[0, :3]
         def read_states():
             states = {name: wp.to_torch(view.get_transforms())[0].tolist()
                       for name, view in views.items()}
@@ -123,6 +137,10 @@ def run(args, run_dir, scenario, plan, metadata, result):
         render = bool(args.render)
         max_steps = round(args.timeout_s/dt)+settle_steps
         with ExitStack() as stack:
+            if args.lane_motion:
+                log = stack.enter_context((run_dir/"cylinder.csv").open("x", newline=""))
+                cylinder = csv.writer(log)
+                cylinder.writerow(("step", "x_m", "y_m", "z_m"))
             contacts = None
             if args.contacts:
                 from ..sensors.contacts import ContactLog, subscribe
@@ -193,6 +211,10 @@ def run(args, run_dir, scenario, plan, metadata, result):
                 (run_dir/"sensors.ready").touch(exist_ok=False)
                 next_tick = time.monotonic()
             for i in range(max_steps):
+                if args.lane_motion:
+                    expected = motion.position((i+1)*dt)
+                    barrel_xyz[:] = expected
+                    barrel.set_kinematic_targets(barrel_target, barrel_indices)
                 if args.temporary_lane and i == metadata["obstacle_response"]["remove_after_step"]:
                     # The schedule is private to the simulated world and geometric scorer.
                     from ..simulation.scene import FIELD, required
@@ -221,6 +243,13 @@ def run(args, run_dir, scenario, plan, metadata, result):
                 if contacts is not None:
                     contacts.begin(i+1)
                 sim.step(render=render and overlay is None)
+                if args.lane_motion:
+                    xyz = wp.to_torch(barrel.get_transforms())[0].tolist()[:3]
+                    cylinder.writerow((i+1, *xyz))
+                    if not math.dist(xyz, expected) < 1e-5:
+                        raise RuntimeError(f"Cylinder did not follow script at step {i+1}: {xyz} vs {expected}")
+                    actual = replace(fixture, center=tuple(xyz[:2]))
+                    world = replace(scenario, obstacles=(*scenario.obstacles, actual))
                 if contacts is not None:
                     contacts.check()
                 states = read_states()

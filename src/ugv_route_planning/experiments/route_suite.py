@@ -88,6 +88,11 @@ def measure(run, case, scenario_path):
     if contacts["steps"] != check["verified_commands"]:
         raise ValueError("Contact and command counts disagree")
     actual = tuple(event["action"] for event in check["navigation_events"])
+    if "lane_motion" in meta:
+        # Additional occupied disks can be confirmed or cleared during the hold.
+        if case.name != meta["lane_motion"]["mode"]:
+            raise ValueError("Unexpected cylinder motion")
+        actual = actual[:2] + tuple(a for a in actual[2:] if a not in ("detected", "cleared"))
     expected_status = result["status"] == case.expected_status
     if case.expected_status == "goal_reached":
         expected_status &= result["goal_error_m"] <= meta["goal_radius_m"]

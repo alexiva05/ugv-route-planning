@@ -67,12 +67,14 @@ p{font-size:14px;color:#526960}#list{max-height:215px;overflow:auto;margin-top:8
 <script type="application/json" id="data">__REVIEW_DATA__</script>
 <script>
 "use strict";
-const $=id=>document.getElementById(id), D=JSON.parse($("data").textContent), L=D.mode==="lidar", C=D.mode==="contacts", R=D.mode==="routes", N=D.mode==="noise", O=N||R||C||D.mode==="obstacles";
+const $=id=>document.getElementById(id), D=JSON.parse($("data").textContent);
+const L=D.mode==="lidar", C=D.mode==="contacts", R=D.mode==="routes", N=D.mode==="noise";
+const crossing=D.mode==="crossing", lane=D.mode==="lane"||crossing, O=lane||N||R||C||D.mode==="obstacles";
 let F=D.field;
 const fmt=(n,d=2)=>n.toFixed(d).replace(".",","), cm=n=>fmt(n*100), sec=e=>e.stamp_ns/1e9;
 const lime="#b8f58f",blue="#60cdfb",gold="#ffc96b",pink="#ff8590";
 const labels={different:"Другой объект",missing:"Только XY",extra:"Только PhysX",range:"Тот же объект, разница > 1 см"};
-const profiles=R?["Восток · поле","Восток · сбоку","Восток · торможение","Восток · объезд",
+const profiles=crossing?["Неподвижный","Поперёк пути"]:lane?["Свободно","Постоянный","Временный"]:R?["Восток · поле","Восток · сбоку","Восток · торможение","Восток · объезд",
                   "Запад · поле","Запад · сбоку","Запад · объезд"]:C?["Объезд"]:O?["Чистое поле","Остановка","Объезд","Нет пути"]:["Контроль","Шум","Сдвиг на старте","Дрейф"];
 const legend=L?[[lime,"Путь"],[blue,"Скан"],[gold,"Луч PhysX"],[pink,"Эталон XY"]]:[[lime,"PhysX"],[gold,"Одометрия"],[blue,"План A*"]];
 if(C){
@@ -94,13 +96,15 @@ if(C){
   }
   $("pairs").append(document.createElement("hr"));
 }
-if(O)legend.push([pink,"Цилиндр"],["#c7a6ff","Оценка"],["#ffffff","Объезд"]);
+if(O)legend.push([pink,"Цилиндр"],["#c7a6ff","Оценка"]);
+if(O&&!lane)legend.push(["#ffffff","Объезд"]);
 if(O&&!N){
   $("comparison").textContent="Сценарии на поле";
   $("runs").parentNode.tHead.rows[0].cells[1].textContent="Путь, м";
   $("runs").parentNode.tHead.rows[0].cells[2].textContent="Зазор, см";
 }
-const eventsRu={mapped:"На карте",detected:"Обнаружение",replanned:"Новый план",no_path:"Путь закрыт",obstacle_stop:"Остановка"};
+const eventsRu={mapped:"На карте",detected:"Обнаружение",replanned:"Новый план",no_path:"Путь закрыт",
+                obstacle_stop:lane?"Лимит ожидания":"Остановка",waiting:"Ожидание",resumed:"Путь свободен"};
 function planAt(t){
   if(O){
     let route=F.points;
@@ -112,6 +116,7 @@ function planAt(t){
 let run,frames=[],index=0,selected=null,timer=0,exact=null;
 $("title").textContent=L?"LiDAR · Пограничные лучи":R?"Навигация · Два разворота":C?"PhysX · Контактные пары":O?"LiDAR · Объезд препятствия":"Гироскоп · Точность движения";
 if(N)$("title").textContent="Гироскоп · Шум на разворотах";
+if(lane)$("title").textContent=crossing?"LiDAR · Пересечение пути":"LiDAR · Ожидание в междурядье";
 $(L?"lidar":"gyro").hidden=false;
 for(const [color,label] of legend){
   let node=document.createElement("span");node.style.setProperty("--c",color);node.textContent=label;$("keys").append(node);
@@ -160,9 +165,15 @@ function map(){
   for(let i=1;i<pts.length;i++)line(pts[i-1],pts[i],L?"#79a69d":blue,1.5,[5,5]);
   if(O){
     const t=(exact||frames[index])[0],obj=run.mode.physical_obstacle;
-    if(obj)dot(obj.center,obj.radius*scale,pink);
+    if(crossing){
+      const current=run.cylinder[Math.round(t*60)-1];
+      line(run.cylinder[0],current,pink,2,[3,3]);
+      dot(current,obj.radius*scale,pink);
+    }else if(obj&&(run.removed_s==null||t<=run.removed_s))dot(obj.center,obj.radius*scale,pink);
     for(const e of run.events){
       if((e.action==="detected"||e.action==="mapped")&&sec(e)<=t){
+        if(lane&&run.events.some(a=>a.action==="cleared"&&sec(a)<=t&&sec(a)>=sec(e)&&
+          a.center_m.every((v,k)=>v===e.center_m[k])))continue;
         g.strokeStyle="#c7a6ff";g.lineWidth=2;g.beginPath();g.arc(X(e.center_m[0]),Y(e.center_m[1]),e.radius_m*scale,0,Math.PI*2);g.stroke();
       }
     }
@@ -267,16 +278,33 @@ function selectRun(n){
     "Линейный дрейф "+fmt(cfg.drift_deg_s2,5)+"°/с²"][n];
   if(O){
     $("actions").replaceChildren();
+    if(crossing&&run.profile==="crossing"){
+      $("actions").append(button("Пересечение · 9,0 с",()=>jump(80)));
+    }
     for(let e of run.events){
-      $("actions").append(button(eventsRu[e.action]+" · "+fmt(sec(e),1)+" с",()=>jump(Math.round((sec(e)-1)*10))));
+      if(lane&&e.action==="cleared"&&run.removed_s!=null){
+        $("actions").append(button("Первый скан без цилиндра · "+fmt(run.removed_s+.1,1)+" с",
+          ()=>jump(Math.round((run.removed_s+.1-1)*10))));
+        continue;
+      }
+      $("actions").append(button((eventsRu[e.action]??"Участок свободен")+" · "+fmt(sec(e),1)+" с",()=>jump(Math.round((sec(e)-1)*10))));
     }
     $("setting").textContent=(run.status==="goal_reached"?"Цель достигнута. Ошибка "+cm(run.goal)+" см. ":
         run.status==="no_path"?"Путь закрыт. Привод остановлен. ":"Привод остановлен без перепланирования. ")+
         "Время "+fmt(frames.at(-1)[0])+" с. Зазор геометрический.";
-    if(R||N){
+    if(R||N||lane){
       $("setting").textContent+=" Шагов с контактом с объектами поля — "+run.field_steps+".";
       let gap=run.events[0]?.route_margin_m;
       if(gap!=null)$("setting").textContent+=gap>0?" Запас до коридора пути "+cm(gap)+" см.":" Перекрытие коридора пути "+cm(-gap)+" см.";
+    }
+    if(lane){
+      $("setting").textContent+=" Сканов с попаданием в цилиндр — "+run.cylinder_scans+".";
+      const event=run.events.find(e=>e.action==="cleared");
+      if(event&&run.removed_s!=null)$("setting").textContent+=" После удаления цилиндра на "+fmt(run.removed_s,1)+
+        " с робот дождался "+event.scans+" сканов подряд. В последнем "+event.beams+
+        " лучей прошли за границу оценённого диска.";
+      if(run.status==="obstacle_stop")$("setting").textContent+=" За 10 с ожидания проход не освободился.";
+      if(crossing&&run.profile==="crossing")$("setting").textContent+=" Цилиндр движется с 5 до 13 с со скоростью 0,16 м/с. На карте показаны отдельные наблюдения одного объекта.";
     }
     if(N){
       const m=D.summary[run.route].metrics;
@@ -348,8 +376,8 @@ if(L){
   }
   listRuns("east");
   $("chart").onclick=e=>jump(Math.round((e.offsetX-28)/($("chart").clientWidth-38)*(frames.length-1)));
-  if(!N)selectRun(R?3:C?0:2);
-  jump(O&&run.events.length?Math.round((sec(run.events.at(-1))-1)*10):frames.length-1);
+  if(!N)selectRun(crossing?1:R?3:C?0:2);
+  jump(crossing?80:O&&run.events.length?Math.round((sec(run.events.at(-1))-1)*10):frames.length-1);
 }
 window.addEventListener("resize",()=>{if(!L||selected)map();if(!L)chart()});
 </script></html>
