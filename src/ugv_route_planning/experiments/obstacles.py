@@ -6,6 +6,9 @@ from ..planning.scenario import Obstacle
 FIXTURES = {
     "clear": None,
     "headland": (3.85, -1.55),
+    "east-side": (5.85, -1.55),
+    "west-turn": (-3.85, 1.45),
+    "west-side": (-5.85, 1.45),
     "blocked": (0.0, -3.0),
 }
 

@@ -37,7 +37,7 @@ def main():
     parser.add_argument("--lidar", action="store_true", help="Record a 10 Hz planar PhysX scan (CPU)")
     parser.add_argument("--lidar-surfaces", action="store_true",
                         help="Also log the nearest collider for each LiDAR return (diagnostics only)")
-    parser.add_argument("--obstacle-response", choices=("off", "stop", "replan"), default="off",
+    parser.add_argument("--obstacle-response", choices=("off", "stop", "replan", "route"), default="off",
                         help="Enable static obstacle detection using odometry and LiDAR")
     parser.add_argument("--fixture", choices=FIXTURES, default="clear",
                         help="Extra static cylinder in the physical scene, absent from the known map")

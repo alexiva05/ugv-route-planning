@@ -8,6 +8,19 @@ from .astar import NoPath, plan_route
 from .scenario import Obstacle
 
 
+def route_margin(points, center, radius):
+    """Signed clearance of a disk from the remaining polyline, including both ends."""
+    distance = math.dist(center, points[0])
+    for (x, y), (u, v) in zip(points, points[1:]):
+        dx, dy = u-x, v-y
+        square = dx*dx + dy*dy
+        if square:
+            t = ((center[0]-x)*dx + (center[1]-y)*dy)/square
+            t = min(1.0, max(0.0, t))
+            distance = min(distance, math.dist(center, (x+t*dx, y+t*dy)))
+    return distance - radius
+
+
 @dataclass(frozen=True)
 class DetectionConfig:
     horizon_m: float = 2.8

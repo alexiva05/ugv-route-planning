@@ -82,12 +82,23 @@ def odometry_series(stream):
 
 
 def route_review(folder, mode):
-    profiles = {"contacts": ("detour",), "gyro": ("baseline", "noise", "settle-offset", "drift"),
+    from .route_suite import CASES, validate_pairs
+    profiles = {"routes": tuple(c.name for c in CASES),
+                "contacts": ("detour",), "gyro": ("baseline", "noise", "settle-offset", "drift"),
                 "obstacles": ("clear", "stop", "detour", "blocked")}[mode]
+    if mode == "routes":
+        records = read(folder/"audit.json")
+        validate_pairs(records)
     runs = []
     base = single_run(folder/profiles[0])
     for profile in profiles:
         run = single_run(folder/profile)
+        if mode == "routes":
+            record = records[profile]
+            base = single_run(folder/(record["route"]+"-clear"))
+            if (record["run"] != run.name or sha(run/"odometry.csv") != record["odometry_sha256"]
+                    or sha(run/"plan.json") != record["initial_plan_sha256"]):
+                raise ValueError(f"Audit mismatch for {profile}")
         meta = read(run/"metadata.json")
         result = read(run/"result.json")
         settings = meta["gyro_comparison"]
@@ -102,6 +113,7 @@ def route_review(folder, mode):
         if not math.isclose(frames[-1][0], result["elapsed_sim_s"], abs_tol=1e-9):
             raise ValueError("Odometry log and result end times differ")
         runs.append(dict(id=run.name, profile=profile, frames=frames, switches=switches,
+                         field=field(run), field_steps=result.get("contacts", {}).get("field_steps"),
                          settings=settings, rmse=result["odometry"]["rmse_xy_m"],
                          tolerance=meta["waypoint_tolerance_m"], goal=result["goal_error_m"],
                          mode=meta.get("obstacle_response"), events=result.get("navigation_events", []),

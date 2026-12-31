@@ -1,13 +1,13 @@
 """Opt-in brake and replan controller for static obstacles."""
 from ..drive import ZERO_MOTION
 from ..planning.astar import NoPath
-from ..planning.local_map import LocalMap
+from ..planning.local_map import LocalMap, route_margin
 from .path_follower import Follower
 
 
 class ObstacleResponse:
     def __init__(self, scenario, resolution, follower, mode):
-        if mode not in ("stop", "replan"):
+        if mode not in ("stop", "replan", "route"):
             raise ValueError("Unknown obstacle response")
         self.local_map = LocalMap(scenario)
         self.resolution = resolution
@@ -21,6 +21,14 @@ class ObstacleResponse:
         if self.follower.done or self.status:
             return
         for change in self.local_map.observe(stamp_ns, pose, ranges):
+            if self.mode == "route":
+                points = (pose[:2], *self.follower.waypoints[self.follower.index:])
+                radius = change["radius_m"] + self.local_map.scenario.plan_radius
+                gap = route_margin(points, change["center_m"], radius)
+                change["route_margin_m"] = gap
+                if gap > 0:
+                    self.events.append(dict(action="mapped", pose=pose, **change))
+                    continue
             self.events.append(dict(action="detected", pose=pose, **change))
             self.braking = True
 
