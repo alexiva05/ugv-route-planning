@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the v1 turn suite on the host. A failed trial keeps its own log and snapshot."""
+"""Run a v1 navigation suite on the host. Each trial keeps its own log and snapshot."""
 import argparse
 import json
 import subprocess
@@ -11,21 +11,21 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/"src"))
 from ugv_route_planning.experiments.provenance import snapshot_code, write_json
 from ugv_route_planning.experiments.route_suite import (
-    CASES, NOISE_CASES, calibration_window, check_noise, measure, noise_summary,
-    scenario_data, validate_pairs,
+    CASES, LANE_CASES, NOISE_CASES, calibration_window, check_noise, lane_observations,
+    measure, noise_summary, scenario_data, validate_lane, validate_pairs,
 )
 
 CONTAINER = "isaac-lab-base-vkr-3-0-0"
 BASE = ROOT/"assets/agro-field-v1/scenario.json"
 
 
-def prepare(noise):
+def prepare(prefix, cases):
     runs = Path.home()/"robotics/research-data/runs/isaaclab-3.0.0"
-    out = Path(tempfile.mkdtemp(prefix="noise-v1-" if noise else "routes-v1-", dir=runs))
+    out = Path(tempfile.mkdtemp(prefix=prefix+"-v1-", dir=runs))
     print(out, flush=True)
     image = subprocess.check_output(["docker", "inspect", "--format", "{{.Image}}", CONTAINER], text=True)
     write_json(out/"metadata.json", dict(image=image.strip(), **snapshot_code(ROOT, out, Path(__file__))))
-    for route in ("east", "west"):
+    for route in sorted({case.route for case in cases}):
         write_json(out/(route+".json"), scenario_data(json.loads(BASE.read_text()), route))
     return out
 
@@ -40,6 +40,10 @@ def launch(out, case):
             "--bias-deg-s", "0.1", "--obstacle-response", case.response, "--fixture", case.fixture]
     if case.noise_seed is not None:
         args.extend(["--gyro-profile", "noise", "--gyro-noise-seed", str(case.noise_seed)])
+    if case.route == "lane":
+        args.append("--lidar-surfaces")
+    if case.temporary:
+        args.append("--temporary-lane")
     with (out/(case.name+".log")).open("x") as stream:
         code = subprocess.run(args, stdout=stream, stderr=subprocess.STDOUT).returncode
     (out/(case.name+".exit")).write_text(str(code)+"\n")
@@ -47,14 +51,21 @@ def launch(out, case):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--noise-sweep", action="store_true",
-                        help="Both detours with a shared control per route and gyro seeds 42–46")
+    suite = parser.add_mutually_exclusive_group()
+    suite.add_argument("--noise-sweep", action="store_true",
+                       help="Both detours with a shared control per route and gyro seeds 42–46")
+    suite.add_argument("--lane", action="store_true", help="Clear, stationary and temporary lane obstruction")
     parser.add_argument("--audit", type=Path, help="Recheck an existing group offline, read-only")
     args = parser.parse_args()
-    out = args.audit or prepare(args.noise_sweep)
+    prefix, cases = ("routes", CASES)
+    if args.noise_sweep:
+        prefix, cases = "noise", NOISE_CASES
+    elif args.lane:
+        prefix, cases = "lane", LANE_CASES
+    out = args.audit or prepare(prefix, cases)
     records = {}
     controls = {}
-    for case in NOISE_CASES if args.noise_sweep else CASES:
+    for case in cases:
         name = case.name
         print("Starting", name, flush=True)
         if not args.audit:
@@ -69,7 +80,9 @@ def main():
                     controls[case.route] = window
                 else:
                     check_noise(controls[case.route], window, case.noise_seed)
-            record["passed"] = record["passed"] and code == 0
+            if args.lane:
+                record["cylinder_scans"] = lane_observations(run, case)
+            record["passed"] = record["passed"] and code == int(case.expected_status != "goal_reached")
             records[name] = record
             if not args.audit:
                 write_json(out/(name+".result.json"), record)
@@ -85,6 +98,10 @@ def main():
             print(json.dumps(summary, indent=2, allow_nan=False))
         else:
             write_json(out/"summary.json", summary)
+    elif args.lane:
+        validate_lane(records)
+        if args.audit and json.loads((out/"audit.json").read_text()) != records:
+            raise ValueError("Saved lane results differ from replay")
     else:
         validate_pairs(records)
     if not args.audit:

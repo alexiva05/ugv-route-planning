@@ -102,6 +102,9 @@ def run(args, run_dir, scenario, plan, metadata, result):
                 physical_obstacle=asdict(fixture) if fixture else None,
                 detection=asdict(response.local_map.config))
             result["navigation_events"] = response.events
+            if args.obstacle_response == "wait":
+                metadata["obstacle_response"]["max_wait_ns"] = response.MAX_WAIT_NS
+                metadata["obstacle_response"]["remove_after_step"] = 12*HZ if args.temporary_lane else None
         metadata["waypoint_tolerance_m"] = follower.waypoint_tolerance
         write_json(run_dir/"metadata.json", metadata)
         states = read_states()
@@ -190,6 +193,13 @@ def run(args, run_dir, scenario, plan, metadata, result):
                 (run_dir/"sensors.ready").touch(exist_ok=False)
                 next_tick = time.monotonic()
             for i in range(max_steps):
+                if args.temporary_lane and i == metadata["obstacle_response"]["remove_after_step"]:
+                    # The schedule is private to the simulated world and geometric scorer.
+                    from ..simulation.scene import FIELD, required
+                    if not required(stage, FIELD+"/"+fixture.prim).SetActive(False):
+                        raise RuntimeError("Could not deactivate the temporary fixture")
+                    world = scenario
+                    result["fixture_removed_after_step"] = i
                 if i < settle_steps:
                     phase, target_cmd = "settle", ZERO_MOTION
                 else:

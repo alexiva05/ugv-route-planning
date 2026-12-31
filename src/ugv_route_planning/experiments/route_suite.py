@@ -21,6 +21,8 @@ class Case:
     response: str
     actions: tuple[str, ...]
     noise_seed: int | None = None
+    temporary: bool = False
+    expected_status: str = "goal_reached"
 
 
 AVOID = ("detected", "replanned")
@@ -41,6 +43,13 @@ NOISE_CASES = TURNS + tuple(
     replace(case, name=f"{case.name}-{seed}", noise_seed=seed)
     for seed in NOISE_SEEDS for case in TURNS
 )
+LANE_CASES = (
+    Case("clear", "lane", "clear", "wait", ()),
+    Case("static", "lane", "lane", "wait", ("detected", "waiting", "obstacle_stop"),
+         expected_status="obstacle_stop"),
+    Case("temporary", "lane", "lane", "wait", ("detected", "waiting", "cleared", "resumed"),
+         temporary=True),
+)
 
 
 def scenario_data(base, route):
@@ -48,6 +57,8 @@ def scenario_data(base, route):
         start, yaw, goal = [-1, -3], 0, [1, 0]
     elif route == "west":
         start, yaw, goal = [1, 0], math.pi, [-1, 3]
+    elif route == "lane":
+        start, yaw, goal = [-5.6, -3], 0, [-1, -3]
     else:
         raise ValueError(f"Unknown route: {route}")
     return dict(base, spawn_xy_m=start, spawn_yaw_rad=yaw, goal_xy_m=goal)
@@ -77,8 +88,10 @@ def measure(run, case, scenario_path):
     if contacts["steps"] != check["verified_commands"]:
         raise ValueError("Contact and command counts disagree")
     actual = tuple(event["action"] for event in check["navigation_events"])
-    goal_ok = result["status"] == "goal_reached" and result["goal_error_m"] <= meta["goal_radius_m"]
-    passed = goal_ok and contacts["field_steps"] == 0 and actual == case.actions
+    expected_status = result["status"] == case.expected_status
+    if case.expected_status == "goal_reached":
+        expected_status &= result["goal_error_m"] <= meta["goal_radius_m"]
+    passed = expected_status and contacts["field_steps"] == 0 and actual == case.actions
     return dict(**check, case=case.name, route=case.route, passed=passed, field_steps=contacts["field_steps"],
                 noise_seed=case.noise_seed, estimated_bias_deg_s=result["odometry"]["bias_deg_s"],
                 switches_outside=sum(s["physx_m"] > meta["waypoint_tolerance_m"] for s in check["switches"]),
@@ -155,3 +168,49 @@ def noise_summary(records):
                                    switches_outside=sum(t["switches_outside"] for t in trials),
                                    metrics=metrics)
     return summary
+
+
+def lane_observations(run, case):
+    """Check actual first-hit colliders separately from the controller's range-only input."""
+    from ..sensors.recording import read_scans
+    from .lidar_edges import FIELD, surface_paths
+
+    result = json.loads((run/"result.json").read_text())
+    settings = json.loads((run/"metadata.json").read_text())["obstacle_response"]
+    removal = 12*HZ if case.temporary else None
+    if (settings["remove_after_step"] != removal or result.get("fixture_removed_after_step") != removal
+            or settings["max_wait_ns"] != 10_000_000_000):
+        raise ValueError("Unexpected lane schedule")
+    visible = 0
+    with (run/"scans.jsonl").open() as stream, (run/"surfaces.jsonl").open() as surfaces:
+        for scan in read_scans(stream):
+            seen = FIELD+"TestBarrel" in surface_paths(scan, surfaces)
+            if seen:
+                visible += 1
+            if case.fixture == "clear":
+                expected = False
+            else:
+                expected = not case.temporary or scan.stamp_ns <= 12_000_000_000
+            if seen != expected:
+                raise ValueError(f"Unexpected cylinder visibility at {scan.stamp_ns}")
+        if next(surfaces, None) is not None:
+            raise ValueError("Extra surface records")
+    return visible
+
+
+def validate_lane(records):
+    if set(records) != {case.name for case in LANE_CASES}:
+        raise ValueError("Incomplete lane suite")
+    for record in records.values():
+        for key in ("initial_plan_sha256", "field_sha256", "code_sha256"):
+            if record[key] != records["clear"][key]:
+                raise ValueError(f"Changed {key} in lane experiment")
+        if not record["passed"]:
+            raise ValueError(f"Unexpected outcome in {record['case']}")
+    fixed = records["static"]["navigation_events"]
+    temporary = records["temporary"]["navigation_events"]
+    if (fixed[:2] != temporary[:2] or fixed[1]["stamp_ns"] >= 12_000_000_000
+            or fixed[2]["stamp_ns"] - fixed[1]["stamp_ns"] != 10_000_000_000
+            or temporary[2]["stamp_ns"] != 12_300_000_000
+            or temporary[3]["stamp_ns"] != temporary[2]["stamp_ns"]):
+        raise ValueError("Unexpected stop, clearance or restart timing")

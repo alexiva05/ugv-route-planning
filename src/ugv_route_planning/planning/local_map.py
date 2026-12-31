@@ -78,6 +78,26 @@ def candidates(scenario, pose, ranges, cfg):
         yield center, radius, len(group)
 
 
+def visible_free_beams(obstacle, pose, ranges, min_beams):
+    """Require positive returns beyond the entire disk, never infer free space from nulls."""
+    x, y, yaw = pose
+    c, s = math.cos(yaw), math.sin(yaw)
+    a, b = obstacle.center[0]-x, obstacle.center[1]-y
+    u, v = c*a+s*b, c*b-s*a
+    if math.hypot(u, v) <= obstacle.radius + RANGE_MIN:
+        return 0
+    count = 0
+    for (dx, dy, _), distance in zip(DIRECTIONS, ranges, strict=True):
+        along = u*dx + v*dy
+        square = obstacle.radius**2 - (u*dy-v*dx)**2
+        if along <= 0 or square < 0:
+            continue
+        if distance is None or distance <= along + math.sqrt(square):
+            return 0
+        count += 1
+    return count if count >= min_beams else 0
+
+
 class LocalMap:
     def __init__(self, scenario, config=DetectionConfig()):
         self.scenario = scenario
@@ -85,6 +105,8 @@ class LocalMap:
         self.last_stamp = None
         self.pending = []
         self.updates = []
+        self.active = {}
+        self.free_scans = {}
 
     def observe(self, stamp_ns, pose, ranges):
         """Require a cluster to persist across contiguous scans before committing it."""
@@ -111,9 +133,25 @@ class LocalMap:
             obstacle = Obstacle(f"Observed_{len(self.updates)+1}", "circle", mean, radius=bound)
             self.scenario = replace(self.scenario, obstacles=(*self.scenario.obstacles, obstacle))
             self.updates.append(obstacle)
+            self.active[obstacle.prim] = obstacle
             changes.append(dict(stamp_ns=stamp_ns, center_m=mean, radius_m=bound, beams=count))
         self.pending = pending
         return changes
+
+    def clear_visible(self, pose, ranges):
+        """Only after observe() validated this scan, and only while stopped."""
+        cleared = []
+        for key, disk in list(self.active.items()):
+            beams = visible_free_beams(disk, pose, ranges, self.config.min_beams)
+            self.free_scans[key] = self.free_scans.get(key, 0) + 1 if beams else 0
+            if self.free_scans[key] < self.config.min_scans:
+                continue
+            objects = tuple(o for o in self.scenario.obstacles if o is not disk)
+            self.scenario = replace(self.scenario, obstacles=objects)
+            del self.active[key]
+            cleared.append(dict(stamp_ns=self.last_stamp, center_m=disk.center, radius_m=disk.radius,
+                                beams=beams, scans=self.free_scans.pop(key)))
+        return cleared
 
     def replan(self, pose, resolution):
         """Use a nearby grid anchor only if the stopped pose can join it safely."""
