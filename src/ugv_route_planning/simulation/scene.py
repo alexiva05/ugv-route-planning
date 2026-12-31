@@ -61,7 +61,7 @@ def near(actual, expected, tolerance=1e-4):
         raise RuntimeError(f"Geometry mismatch: {actual} != {expected}")
 
 
-def compose(stage, scenario):
+def compose(stage, scenario, fixture=None):
     """Modify only the opened copy; preserve the calibrated plane and drive.
 
     The two rigid tracks have resetXformStack=True. Relocate them with the same
@@ -98,6 +98,18 @@ def compose(stage, scenario):
     near((low[0], low[1], high[0], high[1], high[2]),
          (*scenario.low, *scenario.high, 0))
     field_ground.SetActive(False)
+    if fixture is not None:
+        path = FIELD + "/" + fixture.prim
+        if stage.GetPrimAtPath(path).IsValid():
+            raise RuntimeError(f"Fixture name already used: {path}")
+        barrel = UsdGeom.Cylinder.Define(stage, path)
+        barrel.CreateAxisAttr("Z")
+        barrel.CreateHeightAttr(0.7)
+        barrel.CreateRadiusAttr(fixture.radius)
+        barrel.AddTranslateOp().Set(Gf.Vec3d(*fixture.center, 0.35))
+        barrel.CreateDisplayColorAttr([Gf.Vec3f(1, 0.18, 0.02)])
+        UsdPhysics.CollisionAPI.Apply(barrel.GetPrim())
+        cache.Clear()
     expected_colliders = {GROUND + "/CollisionPlane"}
     for obstacle in scenario.obstacles:
         path = FIELD + "/" + obstacle.prim
@@ -202,3 +214,32 @@ def compose(stage, scenario):
             "root_spawn_xyz_m": list(translation), "root_spawn_front_yaw_rad": scenario.yaw,
             "usd_robot_bbox_radius_m": radius, "initial_fixed_joint_anchor_gap_m": gaps}
     return attrs, frames, info
+
+
+def kinematic_cylinder(stage, fixture):
+    barrel = required(stage, FIELD+"/"+fixture.prim)
+    body = UsdPhysics.RigidBodyAPI.Apply(barrel)
+    body.CreateKinematicEnabledAttr().Set(True)
+    stage.GetRootLayer().Save()
+
+
+def enable_contacts(stage, probe=False):
+    """Enable reports on the three rigid bodies in the run copy only."""
+    bodies = [ROBOT, *TRACKS.values()]
+    for path in bodies:
+        api = PhysxSchema.PhysxContactReportAPI.Apply(required(stage, path))
+        api.CreateThresholdAttr().Set(0.0)
+    config = dict(bodies=bodies, threshold=0.0, probe=probe)
+    if probe:
+        # A low plate under one track provides a known non-floor pair at rest.
+        cache = UsdGeom.BBoxCache(Usd.TimeCode.Default(), ["default", "proxy", "render"])
+        lo, hi = bbox(cache, required(stage, TRACKS["PosX"]))
+        center = (lo+hi)*0.5
+        pad = UsdGeom.Cube.Define(stage, FIELD + "/ContactPad")
+        pad.CreateSizeAttr(1.0)
+        pad.AddTranslateOp().Set(Gf.Vec3d(center[0], center[1], 0.0005))
+        pad.AddScaleOp().Set(Gf.Vec3f(0.4, 0.18, 0.001))
+        UsdPhysics.CollisionAPI.Apply(pad.GetPrim())
+        config["pad"] = str(pad.GetPath())
+    stage.GetRootLayer().Save()
+    return config

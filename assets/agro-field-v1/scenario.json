@@ -1,0 +1,28 @@
+{
+  "name": "agro_field_v1",
+  "units": "m",
+  "frame": "field local XY with Z up",
+  "bounds_xy_m": [[-7.5, -6.5], [7.5, 6.5]],
+  "spawn_xy_m": [-3.5, -3],
+  "spawn_yaw_rad": 0,
+  "goal_xy_m": [3.5, 3],
+  "goal_radius_m": 0.25,
+  "robot": {
+    "reference_body_size_m": [1.16, 1.07, 1.02],
+    "provisional_side_clearance_m": 0.15,
+    "lidar": "Livox MID-360",
+    "nominal_lidar_rate_hz_from_pdf": 10
+  },
+  "non_traversable": [
+    {"prim":"Bed_1", "kind":"box", "center_m":[0,-4.5], "size_m":[9,1]},
+    {"prim":"Bed_2", "kind":"box", "center_m":[-1.2,-1.5], "size_m":[9,1]},
+    {"prim":"Bed_3", "kind":"box", "center_m":[1.2,1.5], "size_m":[9,1]},
+    {"prim":"Bed_4", "kind":"box", "center_m":[0,4.5], "size_m":[9,1]},
+    {"prim":"Trunk_1", "kind":"circle", "center_m":[-6.1,-4.4], "radius_m":0.19},
+    {"prim":"Trunk_2", "kind":"circle", "center_m":[6.1,-4.5], "radius_m":0.18},
+    {"prim":"Trunk_3", "kind":"circle", "center_m":[-6.1,4.6], "radius_m":0.21},
+    {"prim":"Trunk_4", "kind":"circle", "center_m":[6.1,4.4], "radius_m":0.17},
+    {"prim":"Trunk_5", "kind":"circle", "center_m":[-6.3,0.2], "radius_m":0.18},
+    {"prim":"Trunk_6", "kind":"circle", "center_m":[6.3,-0.2], "radius_m":0.20}
+  ]
+}

@@ -1,6 +1,6 @@
 # Рабочее пространство UGV
 
-Актуальное устройство на 21.12.2026. Схема соответствует GA-контейнеру;
+Актуальное устройство на 29.12.2026. Схема соответствует GA-контейнеру;
 исторические отчёты могут содержать пути и версии EA.
 
 ## Основные каталоги Ubuntu
@@ -67,6 +67,9 @@ SHA-256: `45f80a229b406570b31eca00e4ce6b2f394957ec05db890b537455ae3df8173a`.
 - `drive/physx_backend.py`: запись локальных скоростей гусениц в USD.
 - `simulation/scene.py`: композиция поля и копирование USD.
 - `simulation/pose.py`: преобразования PhysX pose/anchor.
+- `simulation/navigation_overlay.py` рисует план, след и текущий скан в Kit.
+  Запуск `scripts/show_navigation.sh` сохраняет результаты в `agro_field_classical/` и
+  записывает количество обновлений в `result.json` в поле `overlay_frames`.
 - `experiments/classical.py`: последовательность шагов физического заезда.
 - `experiments/kinematic.py`: автономная проверка следования.
 - `experiments/provenance.py`: снимок кода по относительным путям и хеши.
@@ -78,8 +81,19 @@ SHA-256: `45f80a229b406570b31eca00e4ce6b2f394957ec05db890b537455ae3df8173a`.
 - `configs` и `reports`: паспорта и результаты, историю не уничтожаем.
 - `docs/thesis`: материалы ВКР, не runtime.
 
-Новые модули sensors/localization/ros2/rl создаём по мере реализации,
-а не пустыми каталогами. Не дублируем бизнес-логику в скриптах.
+- `sensors/` содержит сбор и запись сканов, а также автономный XY-эталон.
+- `localization/` содержит счисление пути и калибровку гироскопа.
+- `experiments/sensor_replay.py` синхронизирует гироскоп, одометрию и сканы.
+- `ros2/bridge.py` публикует данные в ROS 2. Проверки проходят в контейнере
+  Jazzy, отдельно от Isaac Lab. Журналы `scripts/check_ros2_live.sh`
+  сохраняются в `research-data/runs/isaaclab-3.0.0/ros-live-*/`.
+  `ros.log` лежит рядом с каталогом UTC. Для анализа точек передайте
+  сам каталог UTC команде `python3 scripts/audit_waypoints.py`.
+- `scripts/check_lidar_isaac.sh` пишет пары запусков в отдельные
+  `research-data/runs/isaaclab-3.0.0/lidar-ab-*/{baseline,lidar}/<UTC>/`.
+  [Команды и форматы](SENSORS.md). Файлы сканов храним вне Git.
+
+Модуль RL создаём по мере реализации. Логику в CLI не дублируем.
 
 ## Что считать копиями и как их хранить
 
