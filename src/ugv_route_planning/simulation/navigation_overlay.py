@@ -48,9 +48,12 @@ class NavigationOverlay:
             raise ValueError("Invalid ray stride")
         self.draw = draw
         self.ray_step = ray_step
-        self.plan = [(x, y, 0.035) for x, y in waypoints]
+        self.set_plan(waypoints)
         self.trail = [(spawn[0], spawn[1], 0.055)]
         self.frames = 0
+
+    def set_plan(self, waypoints):
+        self.plan = [(x, y, 0.035) for x, y in waypoints]
 
     def clear(self):
         self.draw.clear_lines()

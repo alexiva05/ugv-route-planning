@@ -81,26 +81,33 @@ def odometry_series(stream):
     return frames, switches
 
 
-def gyro_review(folder):
+def route_review(folder, mode):
+    profiles = {"gyro": ("baseline", "noise", "settle-offset", "drift"),
+                "obstacles": ("clear", "stop", "detour", "blocked")}[mode]
     runs = []
-    base = single_run(folder/"baseline")
-    for profile in ("baseline", "noise", "settle-offset", "drift"):
+    base = single_run(folder/profiles[0])
+    for profile in profiles:
         run = single_run(folder/profile)
         meta = read(run/"metadata.json")
         result = read(run/"result.json")
         settings = meta["gyro_comparison"]
-        if (settings["profile"] != profile or sha(run/"plan.json") != sha(base/"plan.json")
+        if (sha(run/"plan.json") != sha(base/"plan.json")
                 or meta["scenario_sha256"] != sha(base/"scene_copy/scenario.json")
                 or result["pose_source"] != "odometry" or not result["physics_executed"]):
             raise ValueError(f"Unexpected comparison inputs for {profile}")
+        if mode == "gyro" and settings["profile"] != profile:
+            raise ValueError(f"Wrong gyro profile for {profile}")
         with (run/"odometry.csv").open(newline="") as stream:
             frames, switches = odometry_series(stream)
         if not math.isclose(frames[-1][0], result["elapsed_sim_s"], abs_tol=1e-9):
             raise ValueError("Odometry log and result end times differ")
         runs.append(dict(id=run.name, profile=profile, frames=frames, switches=switches,
                          settings=settings, rmse=result["odometry"]["rmse_xy_m"],
-                         tolerance=meta["waypoint_tolerance_m"], goal=result["goal_error_m"]))
-    return dict(mode="gyro", field=field(base), runs=runs)
+                         tolerance=meta["waypoint_tolerance_m"], goal=result["goal_error_m"],
+                         mode=meta.get("obstacle_response"), events=result.get("navigation_events", []),
+                         clearance=result["min_geometric_body_clearance_m"], status=result["status"],
+                         travelled=result["travelled_m"]))
+    return dict(mode=mode, field=field(base), runs=runs)
 
 
 def render_page(template: Path, data):

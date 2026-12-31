@@ -61,7 +61,7 @@ def near(actual, expected, tolerance=1e-4):
         raise RuntimeError(f"Geometry mismatch: {actual} != {expected}")
 
 
-def compose(stage, scenario):
+def compose(stage, scenario, fixture=None):
     """Modify only the opened copy; preserve the calibrated plane and drive.
 
     The two rigid tracks have resetXformStack=True. Relocate them with the same
@@ -98,6 +98,18 @@ def compose(stage, scenario):
     near((low[0], low[1], high[0], high[1], high[2]),
          (*scenario.low, *scenario.high, 0))
     field_ground.SetActive(False)
+    if fixture is not None:
+        path = FIELD + "/" + fixture.prim
+        if stage.GetPrimAtPath(path).IsValid():
+            raise RuntimeError(f"Fixture name already used: {path}")
+        barrel = UsdGeom.Cylinder.Define(stage, path)
+        barrel.CreateAxisAttr("Z")
+        barrel.CreateHeightAttr(0.7)
+        barrel.CreateRadiusAttr(fixture.radius)
+        barrel.AddTranslateOp().Set(Gf.Vec3d(*fixture.center, 0.35))
+        barrel.CreateDisplayColorAttr([Gf.Vec3f(1, 0.18, 0.02)])
+        UsdPhysics.CollisionAPI.Apply(barrel.GetPrim())
+        cache.Clear()
     expected_colliders = {GROUND + "/CollisionPlane"}
     for obstacle in scenario.obstacles:
         path = FIELD + "/" + obstacle.prim

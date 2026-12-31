@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from ugv_route_planning.drive import STAGE3_PROFILE
 from ugv_route_planning.experiments.classical import run
 from ugv_route_planning.experiments.gyro_conditions import PROFILES
+from ugv_route_planning.experiments.obstacles import FIXTURES
 from ugv_route_planning.experiments.provenance import SOURCE_COMMIT, sha, snapshot_code, write_json
 from ugv_route_planning.planning.astar import plan_route
 from ugv_route_planning.planning.scenario import Scenario
@@ -36,6 +37,10 @@ def main():
     parser.add_argument("--lidar", action="store_true", help="Record a 10 Hz planar PhysX scan (CPU)")
     parser.add_argument("--lidar-surfaces", action="store_true",
                         help="Also log the nearest collider for each LiDAR return (diagnostics only)")
+    parser.add_argument("--obstacle-response", choices=("off", "stop", "replan"), default="off",
+                        help="Enable static obstacle detection using odometry and LiDAR")
+    parser.add_argument("--fixture", choices=FIXTURES, default="clear",
+                        help="Extra static cylinder in the physical scene, absent from the known map")
     parser.add_argument("--pose-source", choices=("physx", "odometry"), default="physx",
                         help="Pose for waypoint control (default: physx). Odometry enables --gyro")
     parser.add_argument("--gyro", action="store_true", help="Log virtual gyro and motion estimates")
@@ -52,7 +57,11 @@ def main():
     parser.add_argument("--prepare-only", action="store_true", help="Compose and validate USD, no physics")
     AppLauncher.add_app_launcher_args(parser)
     args = parser.parse_args()
-    if args.lidar_surfaces:
+    if args.obstacle_response != "off" and args.pose_source != "odometry":
+        parser.error("--obstacle-response requires --pose-source odometry")
+    if args.fixture != "clear" and args.obstacle_response == "off":
+        parser.error("--fixture requires --obstacle-response stop or replan")
+    if args.lidar_surfaces or args.obstacle_response != "off":
         args.lidar = True
     if args.pose_source == "odometry":
         args.gyro = True

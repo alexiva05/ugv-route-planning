@@ -7,7 +7,9 @@ import csv
 import math
 import time
 from contextlib import ExitStack
+from dataclasses import asdict
 
+from ..control.obstacle_response import ObstacleResponse
 from ..control.path_follower import Follower
 from ..drive import DifferentialDrive, ZERO_MOTION
 from ..drive.physx_backend import PhysxSurfaceVelocityBackend
@@ -15,6 +17,7 @@ from ..localization.dead_reckoning import Pose2D
 from ..localization.odometry import CalibratedOdometry, DT as ODOM_DT, HZ, MAX_STD_RAD_S
 from ..simulation.pose import pose, anchor
 from .provenance import write_json
+from .obstacles import physical_scene
 
 
 def control_pose(source, truth, estimator):
@@ -40,7 +43,9 @@ def run(args, run_dir, scenario, plan, metadata, result):
     try:
         target = copy_inputs(source, args.field, args.scenario, run_dir)
         stage = sim_utils.open_stage(str(target))
-        attrs, frames, scene_info = compose(stage, scenario)
+        world = physical_scene(scenario, args.fixture)
+        fixture = world.obstacles[-1] if args.fixture != "clear" else None
+        attrs, frames, scene_info = compose(stage, world, fixture)
         drive = DifferentialDrive(PhysxSurfaceVelocityBackend(attrs, Gf.Vec3f))
         metadata.update(scene_info)
         metadata["copied_scene"] = str(target)
@@ -83,6 +88,13 @@ def run(args, run_dir, scenario, plan, metadata, result):
         dt = sim.get_physics_dt()
         settle_steps = round(1.0/dt)
         follower = Follower(plan.waypoints, profile=drive.profile)
+        response = None
+        if args.obstacle_response != "off":
+            response = ObstacleResponse(scenario, plan.resolution, follower, args.obstacle_response)
+            metadata["obstacle_response"] = dict(mode=response.mode, fixture=args.fixture,
+                physical_obstacle=asdict(fixture) if fixture else None,
+                detection=asdict(response.local_map.config))
+            result["navigation_events"] = response.events
         metadata["waypoint_tolerance_m"] = follower.waypoint_tolerance
         write_json(run_dir/"metadata.json", metadata)
         states = read_states()
@@ -94,7 +106,7 @@ def run(args, run_dir, scenario, plan, metadata, result):
             raise RuntimeError("PhysX spawn heading differs from planned heading")
         result["initial_pose"] = list(current)
         elapsed = travel = max_tilt = max_gap = 0.0
-        min_clearance = scenario.center_clearance(previous)-scenario.body_radius
+        min_clearance = world.center_clearance(previous)-world.body_radius
         status = "timeout"
         stopped_steps = 0
         pos = neg = 0.0
@@ -164,7 +176,16 @@ def run(args, run_dir, scenario, plan, metadata, result):
                 else:
                     phase = "stop" if follower.done else "follow"
                     feedback = control_pose(args.pose_source, current, estimator)
-                    target_cmd = follower.target(*feedback, drive.current)
+                    if response is None:
+                        target_cmd = follower.target(*feedback, drive.current)
+                    else:
+                        if response.braking:
+                            phase = "brake"
+                        target_cmd = response.target(round(i*dt*1e9), feedback, drive.current)
+                        if response.follower is not follower:
+                            follower = response.follower
+                            if overlay is not None:
+                                overlay.set_plan(follower.waypoints)
                 tracks = drive.step(target_cmd, dt)
                 pos, neg = tracks.pos_x_mps, tracks.neg_x_mps
                 # In overlay mode render once, after submitting this step's scan.
@@ -194,6 +215,9 @@ def run(args, run_dir, scenario, plan, metadata, result):
                             estimator = None
                         if estimator is not None and estimator.pose is not None:
                             odometry_log.record(stamp, current, estimator.pose, follower.index)
+                            if response is not None and scan is not None:
+                                p = estimator.pose
+                                response.observe(stamp, (p.x, p.y, p.yaw), scan.ranges_m)
                 if live:
                     gyro_log.flush()
                     # Cap wall-clock speed without changing the PhysX step or catching up in bursts.
@@ -201,18 +225,20 @@ def run(args, run_dir, scenario, plan, metadata, result):
                     time.sleep(max(0.0, next_tick - time.monotonic()))
                     next_tick = max(next_tick, time.monotonic())
                 travel += math.dist(previous, current[:2])
-                clear = scenario.center_clearance(current[:2])-scenario.body_radius
+                clear = world.center_clearance(current[:2])-world.body_radius
                 min_clearance = min(min_clearance, clear)
                 max_tilt = max(max_tilt, abs(math.degrees(current[4])), abs(math.degrees(current[5])))
                 gap = max(math.dist(anchor(states["body"], frames[side][0]),
                                     anchor(states[side], frames[side][1])) for side in TRACKS)
                 max_gap = max(max_gap, gap)
-                if not scenario.safe_motion(previous, current[:2]):
+                if not world.safe_motion(previous, current[:2]):
                     status = "geometric_guard"
                 elif max_tilt > 10:
                     status = "tilt_limit"
                 elif gap > 0.02:
                     status = "fixed_joint_limit"
+                elif response is not None and response.status:
+                    status = response.status
                 previous = current[:2]
                 if follower.done:
                     stopped_steps += 1
@@ -244,7 +270,7 @@ def run(args, run_dir, scenario, plan, metadata, result):
                       goal_error_m=math.dist(previous, scenario.goal),
                       min_geometric_body_clearance_m=min_clearance, max_tilt_deg=max_tilt,
                       max_fixed_joint_gap_m=max_gap, completed_waypoints=follower.index,
-                      waypoint_count=len(plan.waypoints))
+                      waypoint_count=len(follower.waypoints))
     finally:
         try:
             try:
