@@ -6,12 +6,14 @@ from .path_follower import Follower
 
 
 class ObstacleResponse:
+    """Shared local controller. observe consumes a new scan, target runs at drive rate."""
+
     MAX_WAIT_NS = 10_000_000_000
 
     def __init__(self, scenario, resolution, follower, mode):
-        if mode not in ("stop", "replan", "route", "wait"):
+        if mode not in ("off", "stop", "replan", "route", "wait", "track"):
             raise ValueError("Unknown obstacle response")
-        self.local_map = LocalMap(scenario)
+        self.local_map = LocalMap(scenario, tracking=mode == "track")
         self.resolution = resolution
         self.follower = follower
         self.mode = mode
@@ -21,9 +23,12 @@ class ObstacleResponse:
         self.events = []
 
     def observe(self, stamp_ns, pose, ranges):
-        if self.follower.done or self.status:
+        if self.mode == "off" or self.follower.done or self.status:
             return
         for change in self.local_map.observe(stamp_ns, pose, ranges):
+            if change.pop("tracked", False):
+                self.events.append(dict(action="tracked", pose=pose, **change))
+                continue
             if self.mode == "route":
                 points = (pose[:2], *self.follower.waypoints[self.follower.index:])
                 radius = change["radius_m"] + self.local_map.scenario.plan_radius
@@ -50,7 +55,7 @@ class ObstacleResponse:
         if not applied.stopped:
             return ZERO_MOTION
         event = dict(stamp_ns=stamp_ns, pose=pose, old_index=self.follower.index)
-        if self.mode == "wait":
+        if self.mode in ("wait", "track"):
             if self.wait_since is None:
                 self.wait_since = stamp_ns
                 self.events.append(dict(action="waiting", **event))

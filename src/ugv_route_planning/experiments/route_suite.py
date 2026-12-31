@@ -23,6 +23,7 @@ class Case:
     noise_seed: int | None = None
     temporary: bool = False
     expected_status: str = "goal_reached"
+    motion: str | None = None
 
 
 AVOID = ("detected", "replanned")
@@ -88,11 +89,16 @@ def measure(run, case, scenario_path):
     if contacts["steps"] != check["verified_commands"]:
         raise ValueError("Contact and command counts disagree")
     actual = tuple(event["action"] for event in check["navigation_events"])
-    if "lane_motion" in meta:
+    if case.response == "track":
+        actual = tuple(a for a in actual if a != "tracked")
+    if bool(case.motion) != ("lane_motion" in meta):
+        raise ValueError("Missing or unexpected cylinder motion")
+    if case.motion:
         # Additional occupied disks can be confirmed or cleared during the hold.
-        if case.name != meta["lane_motion"]["mode"]:
+        if case.motion != meta["lane_motion"]["mode"]:
             raise ValueError("Unexpected cylinder motion")
-        actual = actual[:2] + tuple(a for a in actual[2:] if a not in ("detected", "cleared"))
+        if case.response == "wait":
+            actual = actual[:2] + tuple(a for a in actual[2:] if a not in ("detected", "cleared"))
     expected_status = result["status"] == case.expected_status
     if case.expected_status == "goal_reached":
         expected_status &= result["goal_error_m"] <= meta["goal_radius_m"]

@@ -82,12 +82,13 @@ def main():
             for i, entry in enumerate(entries):
                 player.selector.model.get_item_value_model().set_value(i)
                 player.update()
-                if entry.suite != "live" and entry.name in ("crossing", "temporary", "west-turn-43"):
-                    frame = {"crossing": 89, "temporary": 120, "west-turn-43": 415}[entry.name]
+                if entry.suite != "live" and entry.name.removeprefix("track-") in (
+                        "crossing", "temporary", "west-turn-43"):
+                    frame = {"crossing": 89, "temporary": 120, "west-turn-43": 415}[entry.name.removeprefix("track-")]
                     player.seek(min(frame, len(player.rec.scans)-1))
                     for _ in range(50):
                         app.update()
-                    path = output/(entry.name+".png")
+                    path = output/(entry.suite+"-"+entry.name+".png")
                     capture = capture_viewport_to_file(get_active_viewport(), file_path=str(path))
                     for _ in range(120):
                         app.update()

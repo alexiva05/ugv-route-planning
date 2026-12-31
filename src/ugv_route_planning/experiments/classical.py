@@ -109,14 +109,13 @@ def run(args, run_dir, scenario, plan, metadata, result):
         dt = sim.get_physics_dt()
         settle_steps = round(1.0/dt)
         follower = Follower(plan.waypoints, profile=drive.profile)
-        response = None
+        response = ObstacleResponse(scenario, plan.resolution, follower, args.obstacle_response)
         if args.obstacle_response != "off":
-            response = ObstacleResponse(scenario, plan.resolution, follower, args.obstacle_response)
             metadata["obstacle_response"] = dict(mode=response.mode, fixture=args.fixture,
                 physical_obstacle=asdict(fixture) if fixture else None,
                 detection=asdict(response.local_map.config))
             result["navigation_events"] = response.events
-            if args.obstacle_response == "wait":
+            if args.obstacle_response in ("wait", "track"):
                 metadata["obstacle_response"]["max_wait_ns"] = response.MAX_WAIT_NS
                 metadata["obstacle_response"]["remove_after_step"] = 12*HZ if args.temporary_lane else None
         metadata["waypoint_tolerance_m"] = follower.waypoint_tolerance
@@ -227,16 +226,13 @@ def run(args, run_dir, scenario, plan, metadata, result):
                 else:
                     phase = "stop" if follower.done else "follow"
                     feedback = control_pose(args.pose_source, current, estimator)
-                    if response is None:
-                        target_cmd = follower.target(*feedback, drive.current)
-                    else:
-                        if response.braking:
-                            phase = "brake"
-                        target_cmd = response.target(round(i*dt*1e9), feedback, drive.current)
-                        if response.follower is not follower:
-                            follower = response.follower
-                            if overlay is not None:
-                                overlay.set_plan(follower.waypoints)
+                    if response.braking:
+                        phase = "brake"
+                    target_cmd = response.target(round(i*dt*1e9), feedback, drive.current)
+                    if response.follower is not follower:
+                        follower = response.follower
+                        if overlay is not None:
+                            overlay.set_plan(follower.waypoints)
                 tracks = drive.step(target_cmd, dt)
                 pos, neg = tracks.pos_x_mps, tracks.neg_x_mps
                 # In overlay mode render once, after submitting this step's scan.
@@ -277,7 +273,7 @@ def run(args, run_dir, scenario, plan, metadata, result):
                             estimator = None
                         if estimator is not None and estimator.pose is not None:
                             odometry_log.record(stamp, current, estimator.pose, follower.index)
-                            if response is not None and scan is not None:
+                            if scan is not None:
                                 p = estimator.pose
                                 response.observe(stamp, (p.x, p.y, p.yaw), scan.ranges_m)
                 if live:
@@ -299,7 +295,7 @@ def run(args, run_dir, scenario, plan, metadata, result):
                     status = "tilt_limit"
                 elif gap > 0.02:
                     status = "fixed_joint_limit"
-                elif response is not None and response.status:
+                elif response.status:
                     status = response.status
                 previous = current[:2]
                 if follower.done:

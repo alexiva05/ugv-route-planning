@@ -37,8 +37,8 @@ def main():
     parser.add_argument("--lidar", action="store_true", help="Record a 10 Hz planar PhysX scan (CPU)")
     parser.add_argument("--lidar-surfaces", action="store_true",
                         help="Also log the nearest collider for each LiDAR return (diagnostics only)")
-    parser.add_argument("--obstacle-response", choices=("off", "stop", "replan", "route", "wait"), default="off",
-                        help="Use odometry and LiDAR. wait requires observed free space to resume")
+    parser.add_argument("--obstacle-response", choices=("off", "stop", "replan", "route", "wait", "track"), default="off",
+                        help="Use odometry and LiDAR. wait and track require observed free space to resume")
     lane = parser.add_mutually_exclusive_group()
     lane.add_argument("--temporary-lane", action="store_true",
                       help="Remove the lane cylinder after 12 simulation seconds (wait experiment)")
@@ -71,8 +71,8 @@ def main():
         parser.error("--obstacle-response requires --pose-source odometry")
     if args.fixture != "clear" and args.obstacle_response == "off":
         parser.error("--fixture requires an obstacle response mode")
-    if (args.temporary_lane or args.lane_motion) and (args.fixture != "lane" or args.obstacle_response != "wait"):
-        parser.error("Lane experiments require --fixture lane --obstacle-response wait")
+    if (args.temporary_lane or args.lane_motion) and (args.fixture != "lane" or args.obstacle_response not in ("wait", "track")):
+        parser.error("Lane experiments require --fixture lane --obstacle-response wait or track")
     if args.lidar_surfaces or args.obstacle_response != "off":
         args.lidar = True
     if args.pose_source == "odometry":

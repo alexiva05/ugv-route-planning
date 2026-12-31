@@ -30,6 +30,9 @@ class Clip:
     @property
     def title(self):
         name = self.case.split("/")[-1]
+        if name == "track-crossing":
+            return "Сопровождение цилиндра по LiDAR"
+        name = name.removeprefix("track-")
         if name == "crossing":
             return "Пересечение пути"
         if name == "temporary":
@@ -58,7 +61,9 @@ class Clip:
                 "replanned": "A* построил объезд. Робот следует по новому маршруту.",
                 "resumed": "Три скана подтвердили свободный путь. Робот продолжил движение.",
             }
-            if self.case.endswith("/crossing") and order > 0 and e["action"] == "detected":
+            if self.case.endswith("/track-crossing") and e["action"] == "waiting":
+                changes[index] = "Привод остановлен. Фиолетовый контур следует за цилиндром."
+            elif self.case.endswith("/crossing") and order > 0 and e["action"] == "detected":
                 changes[index] = "Два фиолетовых контура — две оценки положения одного цилиндра."
             elif e["action"] in labels:
                 changes[index] = labels[e["action"]]

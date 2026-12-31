@@ -1,4 +1,4 @@
-"""Static obstacle updates from range endpoints and the navigation pose only."""
+"""Obstacle updates from range endpoints and the navigation pose only."""
 import math
 from dataclasses import dataclass, replace
 from statistics import fmean
@@ -99,7 +99,10 @@ def visible_free_beams(obstacle, pose, ranges, min_beams):
 
 
 class LocalMap:
-    def __init__(self, scenario, config=DetectionConfig()):
+    def __init__(self, scenario, config=DetectionConfig(), *, tracking=False):
+        self.base = scenario
+        self.tracking = tracking
+        self.history = {}
         self.scenario = scenario
         self.config = config
         self.last_stamp = None
@@ -107,6 +110,28 @@ class LocalMap:
         self.updates = []
         self.active = {}
         self.free_scans = {}
+
+    def _associate(self, groups, changes):
+        """One-to-one nearest matches. Unmatched disks remain occupied through dropouts."""
+        edges = sorted((math.dist(center, disk.center), key, i)
+                       for key, disk in self.active.items()
+                       for i, (center, _, _) in enumerate(groups))
+        used = set()
+        for distance, key, i in edges:
+            if distance > self.config.match_m:
+                break
+            history = self.history[key]
+            if i in used or history[-1][0] == self.last_stamp:
+                continue
+            used.add(i)
+            center, radius, count = groups[i]
+            disk = replace(self.active[key], center=center, radius=radius)
+            self.active[key] = disk
+            history.append((self.last_stamp, disk))
+            changes.append(dict(stamp_ns=self.last_stamp, track_id=key, tracked=True,
+                                center_m=center, radius_m=radius, beams=count))
+        self.scenario = replace(self.base, obstacles=(*self.base.obstacles, *self.active.values()))
+        return [group for i, group in enumerate(groups) if i not in used]
 
     def observe(self, stamp_ns, pose, ranges):
         """Require a cluster to persist across contiguous scans before committing it."""
@@ -116,7 +141,12 @@ class LocalMap:
         self.last_stamp = stamp_ns
         pending = []
         changes = []
-        groups = list(candidates(self.scenario, pose, ranges, self.config))
+        # Mask only fixed geometry when tracking. Masking a previous detection
+        # would hide the next return until the object had moved a full diameter.
+        background = self.base if self.tracking else self.scenario
+        groups = list(candidates(background, pose, ranges, self.config))
+        if self.tracking:
+            groups = self._associate(groups, changes)
         for center, radius, count in groups:
             chain = []
             if self.pending:
@@ -135,6 +165,9 @@ class LocalMap:
             self.updates.append(obstacle)
             self.active[obstacle.prim] = obstacle
             changes.append(dict(stamp_ns=stamp_ns, center_m=mean, radius_m=bound, beams=count))
+            if self.tracking:
+                self.history[obstacle.prim] = [(stamp_ns, obstacle)]
+                changes[-1]["track_id"] = obstacle.prim
         self.pending = pending
         return changes
 
@@ -143,6 +176,17 @@ class LocalMap:
         cleared = []
         for key, disk in list(self.active.items()):
             beams = visible_free_beams(disk, pose, ranges, self.config.min_beams)
+            if self.tracking:
+                # Require positive evidence for the entire observed trace. An
+                # association alone cannot prove the previous location is free.
+                history = self.history[key]
+                if self.pending or history[-1][0] == self.last_stamp:
+                    beams = 0
+                elif beams:
+                    for _, previous in history[:-1]:
+                        beams = min(beams, visible_free_beams(previous, pose, ranges, self.config.min_beams))
+                        if not beams:
+                            break
             self.free_scans[key] = self.free_scans.get(key, 0) + 1 if beams else 0
             if self.free_scans[key] < self.config.min_scans:
                 continue
@@ -151,6 +195,9 @@ class LocalMap:
             del self.active[key]
             cleared.append(dict(stamp_ns=self.last_stamp, center_m=disk.center, radius_m=disk.radius,
                                 beams=beams, scans=self.free_scans.pop(key)))
+            if self.tracking:
+                del self.history[key]
+                cleared[-1]["track_id"] = key
         return cleared
 
     def replan(self, pose, resolution):

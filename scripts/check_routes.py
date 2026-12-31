@@ -10,7 +10,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/"src"))
 from ugv_route_planning.experiments.provenance import snapshot_code, write_json
-from ugv_route_planning.experiments.crossing import CROSSING_CASES, check_crossing, validate_crossing
+from ugv_route_planning.experiments.crossing import (
+    CROSSING_CASES, TRACK_CASES, check_crossing, validate_crossing, validate_tracking,
+)
 from ugv_route_planning.experiments.route_suite import (
     CASES, LANE_CASES, NOISE_CASES, calibration_window, check_noise, lane_observations,
     measure, noise_summary, scenario_data, validate_lane, validate_pairs,
@@ -19,7 +21,7 @@ from ugv_route_planning.experiments.route_suite import (
 CONTAINER = "isaac-lab-base-vkr-3-0-0"
 BASE = ROOT/"assets/agro-field-v1/scenario.json"
 LIVE_CASES = {f"{suite}/{case.name}": case for suite, cases in (
-    ("crossing", CROSSING_CASES), ("lane", LANE_CASES), ("routes", CASES), ("noise", NOISE_CASES)
+    ("tracking", TRACK_CASES), ("crossing", CROSSING_CASES), ("lane", LANE_CASES), ("routes", CASES), ("noise", NOISE_CASES)
 ) for case in cases}
 
 
@@ -48,8 +50,8 @@ def command(out, case, live=False):
         args.append("--lidar-surfaces")
     if case.temporary:
         args.append("--temporary-lane")
-    if case in CROSSING_CASES:
-        args.extend(["--lane-motion", case.name])
+    if case.motion:
+        args.extend(["--lane-motion", case.motion])
     if live:
         args.extend(["--render", "--draw-navigation", "--live-sensors"])
     return args
@@ -68,6 +70,7 @@ def main():
     suite.add_argument("--noise-sweep", action="store_true",
                        help="Both detours with a shared control per route and gyro seeds 42–46")
     suite.add_argument("--lane", action="store_true", help="Clear, stationary and temporary lane obstruction")
+    suite.add_argument("--tracking", action="store_true", help="Paired wait and track lane trials")
     suite.add_argument("--crossing", action="store_true", help="Fixed and moving kinematic cylinders")
     suite.add_argument("--live", choices=LIVE_CASES, metavar="SUITE/CASE",
                        help="New closed-loop Kit run paced by simulation time, e.g. lane/temporary")
@@ -80,6 +83,8 @@ def main():
         prefix, cases = "noise", NOISE_CASES
     elif args.lane:
         prefix, cases = "lane", LANE_CASES
+    elif args.tracking:
+        prefix, cases = "tracking", TRACK_CASES
     elif args.crossing:
         prefix, cases = "crossing", CROSSING_CASES
     elif args.live:
@@ -102,9 +107,9 @@ def main():
                     controls[case.route] = window
                 else:
                     check_noise(controls[case.route], window, case.noise_seed)
-            if case in LANE_CASES:
+            if case.route == "lane" and not case.motion:
                 record["cylinder_scans"] = lane_observations(run, case)
-            if case in CROSSING_CASES:
+            if case.motion:
                 check_crossing(run, case, record)
             if args.live:
                 result = json.loads((run/"result.json").read_text())
@@ -129,8 +134,10 @@ def main():
             print(json.dumps(summary, indent=2, allow_nan=False))
         else:
             write_json(out/"summary.json", summary)
-    elif args.lane or args.crossing:
-        if args.lane:
+    elif args.lane or args.crossing or args.tracking:
+        if args.tracking:
+            validate_tracking(records, out)
+        elif args.lane:
             validate_lane(records)
         else:
             validate_crossing(records)

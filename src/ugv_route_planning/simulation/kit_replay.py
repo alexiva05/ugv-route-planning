@@ -92,7 +92,7 @@ class Player:
         self.speed = 1
         self.frame = -1
         self.clock = time.monotonic()
-        self.window = ui.Window("UGV | Agro Field v1", width=335, height=324)
+        self.window = ui.Window("UGV | Agro Field v1", width=355, height=370)
         stage_panel = ui.Workspace.get_window("Stage")
         if stage_panel:
             self.window.dock_in(stage_panel, ui.DockPosition.SAME)
@@ -121,6 +121,8 @@ class Player:
                     ui.Button("Field", clicked_fn=lambda: scene.camera(False))
                     ui.Button("LiDAR", clicked_fn=self.toggle_laser)
                 self.outcome = ui.Label("", height=19)
+                self.metrics = ui.Label("", height=19)
+                self.calibration = ui.Label("", height=19)
                 ui.Label("  Green: A*    Yellow: trail    Purple: map", height=18)
         self.load(index, rec)
 
@@ -132,6 +134,9 @@ class Player:
         self.identifier.text = "  "+self.rec.entry.run.name
         r = self.rec.result
         self.outcome.text = f"  {r['status']}    {r['elapsed_sim_s']:.2f} s    {r['travelled_m']:.2f} m"
+        self.metrics.text = (f"  Path RMSE {100*self.rec.errors['path_rmse_m']:.2f} cm"
+                             f"   /   Field contact steps {r['contacts']['field_steps']}")
+        self.calibration.text = f"  LiDAR first second   /   {self.rec.stability['state']}"
         self.focus()
         self.restart()
         print("KIT REPLAY", self.rec.entry.name, self.rec.entry.run.name, len(self.rec.scans), flush=True)

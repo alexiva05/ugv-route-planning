@@ -18,7 +18,8 @@ def logged_pose(sample, prefix):
     return tuple(float(sample[f"{prefix}_{key}"]) for key in ("x_m", "y_m", "yaw_rad"))
 
 
-def audit(run):
+def audit(run, *, replay_mode=None):
+    """Alternative controller replay is valid only up to the first command mismatch."""
     meta = json.loads((run/"metadata.json").read_text())
     result = json.loads((run/"result.json").read_text())
     source = meta["pose_source"]
@@ -35,13 +36,16 @@ def audit(run):
     switches = []
     squared_error = 0.0
     truth = None
-    response = None
+    mode = meta.get("obstacle_response", {}).get("mode", "off")
+    if replay_mode is not None:
+        if mode != "wait" or replay_mode != "track":
+            raise ValueError("Only wait to track replay is supported")
+        mode = replay_mode
+    response = ObstacleResponse(scenario, plan["resolution_m"], follower, mode)
     with ExitStack() as stack:
         gyro = stack.enter_context((run/"gyro.csv").open(newline=""))
         log = stack.enter_context((run/"odometry.csv").open(newline=""))
-        if "obstacle_response" in meta:
-            response = ObstacleResponse(scenario, plan["resolution_m"], follower,
-                                        meta["obstacle_response"]["mode"])
+        if mode != "off":
             scans = read_scans(stack.enter_context((run/"scans.jsonl").open()))
         poses = csv.DictReader(log)
         steps = 0
@@ -53,14 +57,11 @@ def audit(run):
                 odom = (p.x, p.y, p.yaw)
                 feedback = truth if source == "physx" else odom
                 index = follower.index
-                if response is None:
-                    target = follower.target(*feedback, drive.current)
-                else:
-                    target = response.target(round((steps-1)*DT*1e9), feedback, drive.current)
-                    if follower is not response.follower:
-                        follower = response.follower
-                        points = follower.waypoints
-                        index = follower.index
+                target = response.target(round((steps-1)*DT*1e9), feedback, drive.current)
+                if follower is not response.follower:
+                    follower = response.follower
+                    points = follower.waypoints
+                    index = follower.index
                 if follower.index != index:
                     switches.append(dict(index=index, sim_s=(steps-1)*DT,
                                          physx_m=math.dist(truth[:2], points[index]),
@@ -69,7 +70,7 @@ def audit(run):
             if drive.current != applied:
                 raise ValueError(f"Applied command mismatch at step {steps}")
             estimator.step(applied, wz)
-            if response is not None and steps % 6 == 0:
+            if mode != "off" and steps % 6 == 0:
                 scan = next(scans, None)
                 if scan is None or scan.stamp_ns != int(row["stamp_ns"]):
                     raise ValueError(f"Missing scan at step {steps}")
@@ -87,8 +88,8 @@ def audit(run):
             truth = logged_pose(sample, "physx")
             if steps > HZ:
                 squared_error += math.dist(truth[:2], (p.x, p.y))**2
-        if response is not None and (next(scans, None) is not None
-                or json.loads(json.dumps(response.events)) != result["navigation_events"]
+        if mode != "off" and (next(scans, None) is not None
+                or replay_mode is None and json.loads(json.dumps(response.events)) != result["navigation_events"]
                 or response.status is not None and response.status != result["status"]):
             raise ValueError("Navigation event mismatch")
         if (steps <= HZ or next(poses, None) is not None or steps != result["gyro_comparison"]["samples"]
@@ -100,4 +101,4 @@ def audit(run):
             raise ValueError("Inconsistent odometry RMSE or gyro calibration")
     return dict(run=run.name, source=source, status=result["status"], verified_commands=steps,
                 switches=switches, goal_error_m=result["goal_error_m"],
-                navigation_events=result.get("navigation_events", []))
+                navigation_events=response.events if replay_mode else result.get("navigation_events", []))

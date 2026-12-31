@@ -1,15 +1,18 @@
 """Read-only, random-access replay of audited Agro Field v1 route recordings."""
+import csv
 import json
 import math
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..localization.scan_stability import check_window
 from ..sensors.lidar import PERIOD_NS, RATE_HZ
 from ..sensors.recording import read_scans
 from .crossing import positions
 from .provenance import sha
+from .route_metrics import path_errors
 
-SUITES = ("crossing", "lane", "noise", "routes", "live")
+SUITES = ("crossing", "tracking", "lane", "noise", "routes", "live")
 
 
 @dataclass(frozen=True)
@@ -45,17 +48,24 @@ def catalog(root):
 def navigation_at(initial, events, stamp):
     """Rebuild the plan and active observations even after seeking backwards."""
     plan, disks, last = initial, [], None
+    tracks = {}
     for event in events:
         if event["stamp_ns"] > stamp:
             break
         last = event["action"]
         if last == "replanned":
             plan = event["waypoints_xy_m"]
+        elif "track_id" in event:
+            key = event["track_id"]
+            if last == "cleared":
+                del tracks[key]
+            else:
+                tracks[key] = (event["center_m"], event["radius_m"])
         elif last in ("detected", "mapped"):
             disks.append((event["center_m"], event["radius_m"]))
         elif last == "cleared":
             disks.remove((event["center_m"], event["radius_m"]))
-    return plan, disks, last
+    return plan, disks + list(tracks.values()), last
 
 
 def body_quaternion(q):
@@ -87,7 +97,10 @@ class Recording:
         if (self.stride != 6 or len(self.scans) != record["verified_commands"]//self.stride
                 or len(self.scans) != self.result["lidar"]["scans"]):
             raise ValueError(f"Unexpected sensor clock in {folder}")
-        self.motion = (positions(folder, entry.name, record["verified_commands"])
+        with (folder/"odometry.csv").open(newline="") as stream:
+            self.errors = path_errors(csv.DictReader(stream), self.plan, self.events, record["verified_commands"])
+        self.stability = check_window([(s.stamp_ns, s.ranges_m) for s in self.scans[:RATE_HZ]])
+        self.motion = (positions(folder, self.meta["lane_motion"]["mode"], record["verified_commands"])
                        if "lane_motion" in self.meta else None)
         self.fixture = self.meta["obstacle_response"]["physical_obstacle"]
         self.removal = self.result.get("fixture_removed_after_step")
@@ -100,7 +113,8 @@ class Recording:
         return self.motion[step-1] if self.motion else self.fixture["center"]
 
     def event_frames(self):
-        frames = {min(len(self.scans)-1, (e["stamp_ns"]-1)//PERIOD_NS) for e in self.events}
+        frames = {min(len(self.scans)-1, (e["stamp_ns"]-1)//PERIOD_NS) for e in self.events
+                  if e["action"] != "tracked"}
         if self.removal is not None:
             frames.add(min(len(self.scans)-1, self.removal//self.stride))
         if self.motion:
