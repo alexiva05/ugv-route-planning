@@ -9,7 +9,7 @@ from ..sensors.recording import read_scans
 from .crossing import positions
 from .provenance import sha
 
-SUITES = ("crossing", "lane", "noise", "routes")
+SUITES = ("crossing", "lane", "noise", "routes", "live")
 
 
 @dataclass(frozen=True)
@@ -18,6 +18,10 @@ class Entry:
     name: str
     run: Path
     record: dict
+
+    @property
+    def in_lane(self):
+        return self.record["route"] == "lane"
 
 
 def catalog(root):

@@ -18,6 +18,9 @@ from ugv_route_planning.experiments.route_suite import (
 
 CONTAINER = "isaac-lab-base-vkr-3-0-0"
 BASE = ROOT/"assets/agro-field-v1/scenario.json"
+LIVE_CASES = {f"{suite}/{case.name}": case for suite, cases in (
+    ("crossing", CROSSING_CASES), ("lane", LANE_CASES), ("routes", CASES), ("noise", NOISE_CASES)
+) for case in cases}
 
 
 def prepare(prefix, cases):
@@ -31,13 +34,13 @@ def prepare(prefix, cases):
     return out
 
 
-def launch(out, case):
+def command(out, case, live=False):
     target = "/workspace/research-data/runs/"+out.name
     args = ["docker", "exec", "-w", "/workspace/isaaclab", CONTAINER, "./isaaclab.sh", "-p",
             "/workspace/ugv-route-planning/scripts/run_agro_field.py",
             "--field", "/workspace/research-data/assets/agro-field-v1-preview/field.usda",
             "--scenario", f"{target}/{case.route}.json", "--output-dir", f"{target}/{case.name}",
-            "--device", "cpu", "--viz", "none", "--contacts", "--pose-source", "odometry",
+            "--device", "cpu", "--viz", "kit" if live else "none", "--contacts", "--pose-source", "odometry",
             "--bias-deg-s", "0.1", "--obstacle-response", case.response, "--fixture", case.fixture]
     if case.noise_seed is not None:
         args.extend(["--gyro-profile", "noise", "--gyro-noise-seed", str(case.noise_seed)])
@@ -47,6 +50,13 @@ def launch(out, case):
         args.append("--temporary-lane")
     if case in CROSSING_CASES:
         args.extend(["--lane-motion", case.name])
+    if live:
+        args.extend(["--render", "--draw-navigation", "--live-sensors"])
+    return args
+
+
+def launch(out, case, live=False):
+    args = command(out, case, live)
     with (out/(case.name+".log")).open("x") as stream:
         code = subprocess.run(args, stdout=stream, stderr=subprocess.STDOUT).returncode
     (out/(case.name+".exit")).write_text(str(code)+"\n")
@@ -59,8 +69,12 @@ def main():
                        help="Both detours with a shared control per route and gyro seeds 42–46")
     suite.add_argument("--lane", action="store_true", help="Clear, stationary and temporary lane obstruction")
     suite.add_argument("--crossing", action="store_true", help="Fixed and moving kinematic cylinders")
+    suite.add_argument("--live", choices=LIVE_CASES, metavar="SUITE/CASE",
+                       help="New closed-loop Kit run paced by simulation time, e.g. lane/temporary")
     parser.add_argument("--audit", type=Path, help="Recheck an existing group offline, read-only")
     args = parser.parse_args()
+    if args.live and args.audit:
+        parser.error("--live starts a new simulation and cannot be used with --audit")
     prefix, cases = ("routes", CASES)
     if args.noise_sweep:
         prefix, cases = "noise", NOISE_CASES
@@ -68,6 +82,8 @@ def main():
         prefix, cases = "lane", LANE_CASES
     elif args.crossing:
         prefix, cases = "crossing", CROSSING_CASES
+    elif args.live:
+        prefix, cases = "live", (LIVE_CASES[args.live],)
     out = args.audit or prepare(prefix, cases)
     records = {}
     controls = {}
@@ -75,7 +91,7 @@ def main():
         name = case.name
         print("Starting", name, flush=True)
         if not args.audit:
-            launch(out, case)
+            launch(out, case, live=bool(args.live))
         try:
             code = int((out/(name+".exit")).read_text())
             run, = (out/name).glob("*Z")
@@ -86,10 +102,14 @@ def main():
                     controls[case.route] = window
                 else:
                     check_noise(controls[case.route], window, case.noise_seed)
-            if args.lane:
+            if case in LANE_CASES:
                 record["cylinder_scans"] = lane_observations(run, case)
-            if args.crossing:
+            if case in CROSSING_CASES:
                 check_crossing(run, case, record)
+            if args.live:
+                result = json.loads((run/"result.json").read_text())
+                if result["overlay_frames"] != result["lidar"]["scans"]:
+                    raise ValueError("Missing LiDAR overlay frames")
             record["passed"] = record["passed"] and code == int(case.expected_status != "goal_reached")
             records[name] = record
             if not args.audit:
@@ -97,7 +117,10 @@ def main():
             print(record["run"], record["status"], record["passed"], record["goal_error_m"], flush=True)
         except (ValueError, KeyError, OSError) as exc:
             print(f"{name}: {exc}", file=sys.stderr, flush=True)
-    if args.noise_sweep:
+    if args.live:
+        if not records:
+            raise SystemExit(f"Live run failed, inspect {out}")
+    elif args.noise_sweep:
         summary = noise_summary(records)
         if args.audit:
             if (json.loads((out/"audit.json").read_text()) != records

@@ -137,7 +137,7 @@ class Player:
         print("KIT REPLAY", self.rec.entry.name, self.rec.entry.run.name, len(self.rec.scans), flush=True)
 
     def focus(self):
-        self.scene.camera(self.rec.entry.suite in ("crossing", "lane"))
+        self.scene.camera(self.rec.entry.in_lane)
 
     def toggle(self):
         self.playing = not self.playing
