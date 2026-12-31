@@ -1,10 +1,15 @@
 """Paired, deterministic v1 turn tests with independently checked contact coverage."""
+import csv
 import json
 import math
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, replace
+from itertools import islice
+from statistics import fmean, stdev
 
+from ..localization.odometry import DT, HZ
 from .contact_audit import audit_rows
 from .feedback_audit import audit
+from .gyro_conditions import PROFILES, z_offsets
 from .provenance import sha
 
 
@@ -15,6 +20,7 @@ class Case:
     fixture: str
     response: str
     actions: tuple[str, ...]
+    noise_seed: int | None = None
 
 
 AVOID = ("detected", "replanned")
@@ -26,6 +32,14 @@ CASES = (
     Case("west-clear", "west", "clear", "route", ()),
     Case("west-side", "west", "west-side", "route", ("mapped",)),
     Case("west-turn", "west", "west-turn", "route", AVOID),
+)
+
+# The bias-only control has no random draws and is shared within each route.
+TURNS = tuple(case for case in CASES if case.name.endswith("-turn"))
+NOISE_SEEDS = (42, 43, 44, 45, 46)
+NOISE_CASES = TURNS + tuple(
+    replace(case, name=f"{case.name}-{seed}", noise_seed=seed)
+    for seed in NOISE_SEEDS for case in TURNS
 )
 
 
@@ -43,12 +57,16 @@ def measure(run, case, scenario_path):
     meta = json.loads((run/"metadata.json").read_text())
     result = json.loads((run/"result.json").read_text())
     cfg = meta["obstacle_response"]
+    gyro = meta["gyro_comparison"]
+    profile = "baseline" if case.noise_seed is None else "noise"
+    expected = dict(profile=profile, gyro_bias_deg_s=0.1, **asdict(PROFILES[profile]),
+                    noise_seed=42 if case.noise_seed is None else case.noise_seed)
     if (cfg["mode"] != case.response or cfg["fixture"] != case.fixture
             or sha(run/"scene_copy/scenario.json") != sha(scenario_path)
             or meta["scenario_sha256"] != sha(scenario_path)
             or result["pose_source"] != "odometry" or meta["device_actual"] != "cpu"
-            or meta["seed"] != 42 or meta["gyro_comparison"]["gyro_bias_deg_s"] != 0.1
-            or meta["gyro_comparison"]["profile"] != "baseline"):
+            or meta["seed"] != 42 or result["seed"] != 42
+            or any(gyro[key] != value for key, value in expected.items())):
         raise ValueError("Unexpected route, fixture or sensor settings")
     for path, digest in meta["code_sha256"].items():
         if sha(run/"code"/path) != digest:
@@ -56,10 +74,17 @@ def measure(run, case, scenario_path):
     with (run/"contacts.csv").open(newline="") as stream:
         contacts = audit_rows(stream, meta, result)
     check = audit(run)
+    if contacts["steps"] != check["verified_commands"]:
+        raise ValueError("Contact and command counts disagree")
     actual = tuple(event["action"] for event in check["navigation_events"])
     goal_ok = result["status"] == "goal_reached" and result["goal_error_m"] <= meta["goal_radius_m"]
     passed = goal_ok and contacts["field_steps"] == 0 and actual == case.actions
     return dict(**check, case=case.name, route=case.route, passed=passed, field_steps=contacts["field_steps"],
+                noise_seed=case.noise_seed, estimated_bias_deg_s=result["odometry"]["bias_deg_s"],
+                switches_outside=sum(s["physx_m"] > meta["waypoint_tolerance_m"] for s in check["switches"]),
+                settings={k: meta[k] for k in ("source_sha256", "scenario_sha256", "drive_profile",
+                          "goal_radius_m", "waypoint_tolerance_m", "obstacle_response", "odometry",
+                          "lidar", "contacts", "timeout_s")},
                 elapsed_s=result["elapsed_sim_s"], travelled_m=result["travelled_m"],
                 min_clearance_m=result["min_geometric_body_clearance_m"],
                 odometry_rmse_m=result["odometry"]["rmse_xy_m"],
@@ -82,3 +107,51 @@ def validate_pairs(records):
             raise ValueError(f"Path or odometry changed with a side obstacle in {case.name}")
         if not record["passed"]:
             raise ValueError(f"Unexpected navigation outcome in {case.name}")
+
+
+def calibration_window(run):
+    with (run/"gyro.csv").open(newline="") as stream:
+        return [float(row["wz_rad_s"]) for row in islice(csv.DictReader(stream), HZ)]
+
+
+def check_noise(control, measured, seed):
+    """During the first second commands are zero, so only sensor noise should differ."""
+    offsets = z_offsets(PROFILES["noise"], DT, seed)
+    if (len(control) != HZ or len(measured) != HZ or
+            any(base + next(offsets) != value for base, value in zip(control, measured))):
+        raise ValueError(f"Unexpected gyro calibration samples for seed {seed}")
+
+
+def noise_summary(records):
+    """Keep unsuccessful trials in the denominator and compute within-route differences."""
+    if set(records) != {case.name for case in NOISE_CASES}:
+        raise ValueError("Incomplete noise sweep")
+    first = records[TURNS[0].name]
+    for case in NOISE_CASES:
+        record = records[case.name]
+        control = records[case.route+"-turn"]
+        if (record["noise_seed"] != case.noise_seed or record["route"] != case.route
+                or record["settings"] != control["settings"]
+                or record["initial_plan_sha256"] != control["initial_plan_sha256"]
+                or record["field_sha256"] != first["field_sha256"]
+                or record["code_sha256"] != first["code_sha256"]):
+            raise ValueError(f"Changed inputs in {case.name}")
+    if len({r["run"] for r in records.values()}) != len(records):
+        raise ValueError("Repeated run ID")
+    summary = {}
+    for case in TURNS:
+        control = records[case.name]
+        trials = [records[f"{case.name}-{seed}"] for seed in NOISE_SEEDS]
+        metrics = {}
+        for key in ("goal_error_m", "odometry_rmse_m", "min_clearance_m", "travelled_m",
+                    "elapsed_s", "estimated_bias_deg_s"):
+            values = [trial[key] for trial in trials]
+            metrics[key] = dict(control=control[key], mean=fmean(values), sample_sd=stdev(values),
+                                min=min(values), max=max(values), mean_delta=fmean(values)-control[key])
+        summary[case.route] = dict(control=control["run"], control_passed=control["passed"],
+                                   seeds=NOISE_SEEDS, passed=sum(t["passed"] for t in trials),
+                                   field_steps=sum(t["field_steps"] for t in trials),
+                                   switches=sum(len(t["switches"]) for t in trials),
+                                   switches_outside=sum(t["switches_outside"] for t in trials),
+                                   metrics=metrics)
+    return summary

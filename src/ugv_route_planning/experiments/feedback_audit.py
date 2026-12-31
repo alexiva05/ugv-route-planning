@@ -33,6 +33,7 @@ def audit(run):
     drive = DifferentialDrive(MemoryTrackBackend())
     estimator = CalibratedOdometry(Pose2D(*scenario.start, scenario.yaw))
     switches = []
+    squared_error = 0.0
     truth = None
     response = None
     with ExitStack() as stack:
@@ -84,6 +85,8 @@ def audit(run):
                     or (p.x, p.y, p.yaw) != logged_pose(sample, "odom")):
                 raise ValueError(f"Feedback log mismatch at step {steps}")
             truth = logged_pose(sample, "physx")
+            if steps > HZ:
+                squared_error += math.dist(truth[:2], (p.x, p.y))**2
         if response is not None and (next(scans, None) is not None
                 or json.loads(json.dumps(response.events)) != result["navigation_events"]
                 or response.status is not None and response.status != result["status"]):
@@ -92,6 +95,9 @@ def audit(run):
                 or steps-HZ != result["odometry"]["samples"] or follower.index != result["completed_waypoints"]
                 or not math.isclose(math.dist(truth[:2], scenario.goal), result["goal_error_m"])):
             raise ValueError("Inconsistent final pose or counters")
+        if (not math.isclose(math.sqrt(squared_error/(steps-HZ)), result["odometry"]["rmse_xy_m"])
+                or not math.isclose(math.degrees(estimator.bias), result["odometry"]["bias_deg_s"])):
+            raise ValueError("Inconsistent odometry RMSE or gyro calibration")
     return dict(run=run.name, source=source, status=result["status"], verified_commands=steps,
                 switches=switches, goal_error_m=result["goal_error_m"],
                 navigation_events=result.get("navigation_events", []))

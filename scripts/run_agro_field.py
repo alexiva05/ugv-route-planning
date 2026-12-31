@@ -53,6 +53,8 @@ def main():
     parser.add_argument("--gyro-profile", choices=PROFILES, default="baseline",
                         help="Synthetic Z perturbation in addition to bias. settle-offset changes "
                              "only the first second of measurements, not the physical pose")
+    parser.add_argument("--gyro-noise-seed", type=int,
+                        help="Independent random seed for the noise profile (default 42)")
     parser.add_argument("--draw-navigation", action="store_true",
                         help="Show the A* plan, driven trail and LiDAR in the Kit viewport")
     parser.add_argument("--ray-step", type=int, default=5,
@@ -80,6 +82,8 @@ def main():
         parser.error("--bias-deg-s requires --gyro and a finite bias")
     if args.gyro_profile != "baseline" and not args.gyro:
         parser.error("--gyro-profile requires --gyro or --pose-source odometry")
+    if args.gyro_noise_seed is not None and (args.gyro_profile != "noise" or args.gyro_noise_seed < 0):
+        parser.error("--gyro-noise-seed requires --gyro-profile noise and a nonnegative integer")
     if args.live_sensors and not (args.gyro and args.lidar):
         parser.error("--live-sensors requires --gyro --lidar")
     if args.gyro and args.prepare_only:

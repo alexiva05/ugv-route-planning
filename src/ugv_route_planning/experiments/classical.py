@@ -57,7 +57,7 @@ def run(args, run_dir, scenario, plan, metadata, result):
         if args.prepare_only:
             result.update(status="scene_prepared", physics_executed=False)
             return
-        configure_seed(42)
+        configure_seed(metadata["seed"])
         cfg = SimulationCfg(device=args.device, dt=DT, create_stage_in_memory=False)
         if args.lidar:
             cfg.enable_scene_query_support = True
@@ -139,7 +139,8 @@ def run(args, run_dir, scenario, plan, metadata, result):
 
                 gyro_log = stack.enter_context((run_dir/"gyro.csv").open("x", newline="", encoding="utf-8"))
                 comparison = Comparison(gyro_log, scenario, ros_base_pose(states["body"])[3:], dt,
-                                        args.bias_deg_s, profile=args.gyro_profile, seed=metadata["seed"])
+                                        args.bias_deg_s, profile=args.gyro_profile,
+                                        seed=42 if args.gyro_noise_seed is None else args.gyro_noise_seed)
                 metadata["gyro_comparison"] = comparison.config
                 if dt != ODOM_DT:
                     raise ValueError("Calibrated odometry requires 60 Hz")
