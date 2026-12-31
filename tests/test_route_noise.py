@@ -2,12 +2,15 @@ import math
 import random
 import sys
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"src"))
 from ugv_route_planning.experiments.route_suite import (
     NOISE_CASES, NOISE_SEEDS, check_noise, noise_summary,
 )
+from ugv_route_planning.planning.astar import plan_route
+from ugv_route_planning.planning.scenario import Obstacle, Scenario
 
 
 class NoiseTests(unittest.TestCase):
@@ -52,3 +55,22 @@ class NoiseTests(unittest.TestCase):
         for window, seed in ((values, 42), (values[:-1], 0), (values[:-1] + [0], 0)):
             with self.assertRaises(ValueError):
                 check_noise(control, window, seed)
+
+    def test_west_detour_grid_threshold(self):
+        # Observed disks from noise-v1-eslskv17, west control and seed 43.
+        # Hold the anchor and heading fixed to isolate the map update.
+        path = Path(__file__).resolve().parents[1]/"assets/agro-field-v1/scenario.json"
+        base = replace(Scenario.load(path), start=(-2.1, 0), yaw=math.pi, goal=(-1, 3))
+        for center, radius, y in (
+            ((-3.885823554, 1.379780381), .277799121, 1.2),
+            ((-3.885517843, 1.379316250), .277299840, 1.3),
+        ):
+            disk = Obstacle("Observed_1", "circle", center, radius=radius)
+            scene = replace(base, obstacles=(*base.obstacles, disk))
+            margin = scene.center_clearance((-5.1, 1.3)) - scene.plan_radius
+            self.assertLess(abs(margin), .001)
+            self.assertEqual(margin > 0, y == 1.3)
+            plan = plan_route(scene)
+            self.assertEqual(plan.waypoints[2:4], ((-5.1, y), (-5.2, y)))
+            self.assertAlmostEqual(plan.length, 10.3)
+            self.assertGreaterEqual(plan.min_center_clearance, scene.plan_radius)

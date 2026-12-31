@@ -11,7 +11,8 @@ sys.path.insert(0, str(ROOT/"src"))
 from ugv_route_planning.experiments.review import lidar_review, render_page, route_review
 
 RUNS = Path.home()/"robotics/research-data/runs/isaaclab-3.0.0"
-TITLES = {"routes": "Два разворота", "obstacles": "Препятствия", "contacts": "Контакты",
+TITLES = {"routes": "Два разворота", "noise": "Шум на разворотах",
+          "obstacles": "Препятствия", "contacts": "Контакты",
           "lidar": "Лучи LiDAR", "gyro": "Гироскоп"}
 
 

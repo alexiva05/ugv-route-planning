@@ -79,6 +79,9 @@ def main():
     if args.noise_sweep:
         summary = noise_summary(records)
         if args.audit:
+            if (json.loads((out/"audit.json").read_text()) != records
+                    or json.loads((out/"summary.json").read_text()) != summary):
+                raise ValueError("Saved noise sweep differs from replay")
             print(json.dumps(summary, indent=2, allow_nan=False))
         else:
             write_json(out/"summary.json", summary)

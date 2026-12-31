@@ -149,7 +149,7 @@ def noise_summary(records):
             metrics[key] = dict(control=control[key], mean=fmean(values), sample_sd=stdev(values),
                                 min=min(values), max=max(values), mean_delta=fmean(values)-control[key])
         summary[case.route] = dict(control=control["run"], control_passed=control["passed"],
-                                   seeds=NOISE_SEEDS, passed=sum(t["passed"] for t in trials),
+                                   seeds=list(NOISE_SEEDS), passed=sum(t["passed"] for t in trials),
                                    field_steps=sum(t["field_steps"] for t in trials),
                                    switches=sum(len(t["switches"]) for t in trials),
                                    switches_outside=sum(t["switches_outside"] for t in trials),

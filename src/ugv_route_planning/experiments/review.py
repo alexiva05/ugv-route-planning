@@ -82,26 +82,38 @@ def odometry_series(stream):
 
 
 def route_review(folder, mode):
-    from .route_suite import CASES, validate_pairs
+    from .route_suite import CASES, NOISE_CASES, noise_summary, validate_pairs
     profiles = {"routes": tuple(c.name for c in CASES),
+                "noise": tuple(c.name for c in NOISE_CASES),
                 "contacts": ("detour",), "gyro": ("baseline", "noise", "settle-offset", "drift"),
                 "obstacles": ("clear", "stop", "detour", "blocked")}[mode]
-    if mode == "routes":
+    if mode in ("routes", "noise"):
         records = read(folder/"audit.json")
-        validate_pairs(records)
+        if mode == "noise":
+            summary = noise_summary(records)
+        else:
+            validate_pairs(records)
     runs = []
     base = single_run(folder/profiles[0])
     for profile in profiles:
         run = single_run(folder/profile)
-        if mode == "routes":
+        if mode in ("routes", "noise"):
             record = records[profile]
-            base = single_run(folder/(record["route"]+"-clear"))
+            base = single_run(folder/(record["route"]+("-turn" if mode == "noise" else "-clear")))
             if (record["run"] != run.name or sha(run/"odometry.csv") != record["odometry_sha256"]
                     or sha(run/"plan.json") != record["initial_plan_sha256"]):
                 raise ValueError(f"Audit mismatch for {profile}")
         meta = read(run/"metadata.json")
         result = read(run/"result.json")
         settings = meta["gyro_comparison"]
+        if mode == "noise":
+            seed = record["noise_seed"]
+            if (settings["profile"] != ("noise" if seed is not None else "baseline")
+                    or seed is not None and settings["noise_seed"] != seed
+                    or record["odometry_rmse_m"] != result["odometry"]["rmse_xy_m"]
+                    or record["goal_error_m"] != result["goal_error_m"]
+                    or record["field_steps"] != result["contacts"]["field_steps"]):
+                raise ValueError(f"Noise audit mismatch for {profile}")
         if (sha(run/"plan.json") != sha(base/"plan.json")
                 or meta["scenario_sha256"] != sha(base/"scene_copy/scenario.json")
                 or result["pose_source"] != "odometry" or not result["physics_executed"]):
@@ -120,6 +132,12 @@ def route_review(folder, mode):
                          clearance=result["min_geometric_body_clearance_m"], status=result["status"],
                          travelled=result["travelled_m"]))
     review = dict(mode=mode, field=field(base), runs=runs)
+    if mode == "noise":
+        review["summary"] = summary
+        for item in runs:
+            record = records[item["profile"]]
+            item.update(route=record["route"], seed=record["noise_seed"],
+                        bias=record["estimated_bias_deg_s"])
     if mode == "contacts":
         from .contact_audit import contact_review
         review["contacts"] = contact_review(folder)["runs"]
