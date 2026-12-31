@@ -46,6 +46,9 @@ def run(args, run_dir, scenario, plan, metadata, result):
         world = physical_scene(scenario, args.fixture)
         fixture = world.obstacles[-1] if args.fixture != "clear" else None
         attrs, frames, scene_info = compose(stage, world, fixture)
+        if args.contacts:
+            from ..simulation.scene import enable_contacts
+            metadata["contacts"] = enable_contacts(stage, args.contact_probe)
         drive = DifferentialDrive(PhysxSurfaceVelocityBackend(attrs, Gf.Vec3f))
         metadata.update(scene_info)
         metadata["copied_scene"] = str(target)
@@ -67,7 +70,11 @@ def run(args, run_dir, scenario, plan, metadata, result):
             sim.set_setting("/physics/suppressReadback", False)
             if sim.get_setting("/physics/suppressReadback") is not False:
                 raise RuntimeError("Could not allow GPU readback")
+        if args.contacts:
+            sim.set_setting("/physics/disableContactProcessing", False)
         sim.reset()
+        if args.contacts and sim.get_setting("/physics/disableContactProcessing") is not False:
+            raise RuntimeError("Contact reporting disabled after reset")
         result["physics_executed"] = True
         metadata["device_actual"] = str(sim.device)
         metadata["physics_dt_s"] = sim.get_physics_dt()
@@ -113,6 +120,17 @@ def run(args, run_dir, scenario, plan, metadata, result):
         render = bool(args.render)
         max_steps = round(args.timeout_s/dt)+settle_steps
         with ExitStack() as stack:
+            contacts = None
+            if args.contacts:
+                from ..sensors.contacts import ContactLog, subscribe
+                from ..simulation.scene import FIELD
+
+                stream = stack.enter_context((run_dir/"contacts.csv").open("x", newline=""))
+                contacts = ContactLog(stream, ROBOT, metadata["floor"], FIELD)
+                subscription = subscribe(contacts)
+                if args.contact_probe:
+                    result["mode"] = "stationary_contact_probe"
+                    max_steps = settle_steps
             comparison = None
             estimator = None
             if args.gyro:
@@ -189,7 +207,11 @@ def run(args, run_dir, scenario, plan, metadata, result):
                 tracks = drive.step(target_cmd, dt)
                 pos, neg = tracks.pos_x_mps, tracks.neg_x_mps
                 # In overlay mode render once, after submitting this step's scan.
+                if contacts is not None:
+                    contacts.begin(i+1)
                 sim.step(render=render and overlay is None)
+                if contacts is not None:
+                    contacts.check()
                 states = read_states()
                 current = pose(states["body"])
                 if recorder is not None:
@@ -257,6 +279,14 @@ def run(args, run_dir, scenario, plan, metadata, result):
                                   max_tilt_deg=max_tilt, max_fixed_joint_gap_m=max_gap)
                 if status != "timeout":
                     break
+            if contacts is not None:
+                subscription = None
+                result["contacts"] = contacts.summary()
+                result["contact_events_measured"] = True
+                if args.contact_probe and status == "timeout":
+                    pad = metadata["contacts"]["pad"]
+                    pair = tuple(sorted((TRACKS["PosX"], pad)))
+                    status = "probe_verified" if contacts.pairs[pair] else "probe_failed"
             if recorder is not None:
                 result["lidar"] = recorder.finish()
             if overlay is not None:

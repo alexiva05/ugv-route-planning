@@ -41,6 +41,9 @@ def main():
                         help="Enable static obstacle detection using odometry and LiDAR")
     parser.add_argument("--fixture", choices=FIXTURES, default="clear",
                         help="Extra static cylinder in the physical scene, absent from the known map")
+    parser.add_argument("--contacts", action="store_true", help="Log PhysX contact pairs on CPU")
+    parser.add_argument("--contact-probe", action="store_true",
+                        help="Stationary one-second positive control with a test pad under one track")
     parser.add_argument("--pose-source", choices=("physx", "odometry"), default="physx",
                         help="Pose for waypoint control (default: physx). Odometry enables --gyro")
     parser.add_argument("--gyro", action="store_true", help="Log virtual gyro and motion estimates")
@@ -65,6 +68,12 @@ def main():
         args.lidar = True
     if args.pose_source == "odometry":
         args.gyro = True
+    if args.contact_probe:
+        args.contacts = True
+        if args.lidar or args.gyro:
+            parser.error("--contact-probe is an isolated stationary test, omit navigation sensors")
+    if args.contacts and (args.prepare_only or args.device != "cpu"):
+        parser.error("--contacts requires a CPU physics run")
     if not math.isfinite(args.timeout_s) or args.timeout_s <= 0:
         parser.error("--timeout-s must be finite and positive")
     if not math.isfinite(args.bias_deg_s) or (args.bias_deg_s and not args.gyro):
@@ -111,7 +120,7 @@ def main():
         write_json(run_dir/"metadata.json", metadata)
         app = AppLauncher(args).app
         run(args, run_dir, scenario, plan, metadata, result)
-        code = 0 if result["success"] or args.prepare_only else 1
+        code = 0 if result["success"] or args.prepare_only or result["status"] == "probe_verified" else 1
     except BaseException as exc:
         result.update(status="error", success=False, error=f"{type(exc).__name__}: {exc}")
         traceback.print_exc()

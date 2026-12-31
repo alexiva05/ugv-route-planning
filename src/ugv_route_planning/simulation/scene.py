@@ -214,3 +214,25 @@ def compose(stage, scenario, fixture=None):
             "root_spawn_xyz_m": list(translation), "root_spawn_front_yaw_rad": scenario.yaw,
             "usd_robot_bbox_radius_m": radius, "initial_fixed_joint_anchor_gap_m": gaps}
     return attrs, frames, info
+
+
+def enable_contacts(stage, probe=False):
+    """Enable reports on the three rigid bodies in the run copy only."""
+    bodies = [ROBOT, *TRACKS.values()]
+    for path in bodies:
+        api = PhysxSchema.PhysxContactReportAPI.Apply(required(stage, path))
+        api.CreateThresholdAttr().Set(0.0)
+    config = dict(bodies=bodies, threshold=0.0, probe=probe)
+    if probe:
+        # A low plate under one track provides a known non-floor pair at rest.
+        cache = UsdGeom.BBoxCache(Usd.TimeCode.Default(), ["default", "proxy", "render"])
+        lo, hi = bbox(cache, required(stage, TRACKS["PosX"]))
+        center = (lo+hi)*0.5
+        pad = UsdGeom.Cube.Define(stage, FIELD + "/ContactPad")
+        pad.CreateSizeAttr(1.0)
+        pad.AddTranslateOp().Set(Gf.Vec3d(center[0], center[1], 0.0005))
+        pad.AddScaleOp().Set(Gf.Vec3f(0.4, 0.18, 0.001))
+        UsdPhysics.CollisionAPI.Apply(pad.GetPrim())
+        config["pad"] = str(pad.GetPath())
+    stage.GetRootLayer().Save()
+    return config

@@ -82,7 +82,7 @@ def odometry_series(stream):
 
 
 def route_review(folder, mode):
-    profiles = {"gyro": ("baseline", "noise", "settle-offset", "drift"),
+    profiles = {"contacts": ("detour",), "gyro": ("baseline", "noise", "settle-offset", "drift"),
                 "obstacles": ("clear", "stop", "detour", "blocked")}[mode]
     runs = []
     base = single_run(folder/profiles[0])
@@ -107,7 +107,11 @@ def route_review(folder, mode):
                          mode=meta.get("obstacle_response"), events=result.get("navigation_events", []),
                          clearance=result["min_geometric_body_clearance_m"], status=result["status"],
                          travelled=result["travelled_m"]))
-    return dict(mode=mode, field=field(base), runs=runs)
+    review = dict(mode=mode, field=field(base), runs=runs)
+    if mode == "contacts":
+        from .contact_audit import contact_review
+        review["contacts"] = contact_review(folder)["runs"]
+    return review
 
 
 def render_page(template: Path, data):

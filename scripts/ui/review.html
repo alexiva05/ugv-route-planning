@@ -45,6 +45,7 @@ p{font-size:14px;color:#526960}#list{max-height:215px;overflow:auto;margin-top:8
 <p>XY использует только курс и координаты корпуса. Проекция учитывает наклон и монтаж лазера. Знак «−» означает, что прямая проходит внутри силуэта.</p>
 </div>
 <div id="gyro" hidden>
+<div id="pairs" hidden></div>
 <h2 id="comparison">Ошибки по PhysX, см</h2>
 <table><thead><tr><th>Заезд</th><th>RMSE XY</th><th>Финиш</th></tr></thead><tbody id="runs"></tbody></table>
 <p id="setting"></p><div id="actions" class="row"></div>
@@ -60,12 +61,31 @@ p{font-size:14px;color:#526960}#list{max-height:215px;overflow:auto;margin-top:8
 <script type="application/json" id="data">__REVIEW_DATA__</script>
 <script>
 "use strict";
-const $=id=>document.getElementById(id), D=JSON.parse($("data").textContent), L=D.mode==="lidar", O=D.mode==="obstacles", F=D.field;
+const $=id=>document.getElementById(id), D=JSON.parse($("data").textContent), L=D.mode==="lidar", C=D.mode==="contacts", O=C||D.mode==="obstacles", F=D.field;
 const fmt=(n,d=2)=>n.toFixed(d).replace(".",","), cm=n=>fmt(n*100), sec=e=>e.stamp_ns/1e9;
 const lime="#b8f58f",blue="#60cdfb",gold="#ffc96b",pink="#ff8590";
 const labels={different:"Другой объект",missing:"Только XY",extra:"Только PhysX",range:"Тот же объект, разница > 1 см"};
-const profiles=O?["Чистое поле","Остановка","Объезд","Нет пути"]:["Контроль","Шум","Сдвиг на старте","Дрейф"];
+const profiles=C?["Объезд"]:O?["Чистое поле","Остановка","Объезд","Нет пути"]:["Контроль","Шум","Сдвиг на старте","Дрейф"];
 const legend=L?[[lime,"Путь"],[blue,"Скан"],[gold,"Луч PhysX"],[pink,"Эталон XY"]]:[[lime,"PhysX"],[gold,"Одометрия"],[blue,"План A*"]];
+if(C){
+  $("pairs").hidden=false;
+  for(let trial of D.contacts){
+    const details=document.createElement("details"), summary=document.createElement("summary");
+    summary.style.cursor="pointer";
+    summary.textContent=(trial.probe?"Тестовая пластина":"Объекты поля")+" · "+trial.field_steps+" / "+trial.steps+" шагов";
+    details.append(summary);
+    const description=document.createElement("p");
+    description.textContent="Опора на обе гусеницы зарегистрирована на "+trial.ground_steps+" шагах. "+trial.id;
+    details.append(description);
+    for(let pair of trial.pairs){
+      let p=document.createElement("p");
+      p.textContent=pair.colliders.map(x=>x.split("/").pop()).join(" ↔ ")+" · "+pair.reports+" отчётов, "+pair.points+" точек";
+      details.append(p);
+    }
+    $("pairs").append(details);
+  }
+  $("pairs").append(document.createElement("hr"));
+}
 if(O){
   legend.push([pink,"Цилиндр"],["#c7a6ff","Оценка"],["#ffffff","Объезд"]);
   $("comparison").textContent="Сценарии на поле";
@@ -82,7 +102,7 @@ function planAt(t){
   return F.points;
 }
 let run,frames=[],index=0,selected=null,timer=0,exact=null;
-$("title").textContent=L?"LiDAR · Пограничные лучи":O?"LiDAR · Объезд препятствия":"Гироскоп · Точность движения";
+$("title").textContent=L?"LiDAR · Пограничные лучи":C?"PhysX · Контактные пары":O?"LiDAR · Объезд препятствия":"Гироскоп · Точность движения";
 $(L?"lidar":"gyro").hidden=false;
 for(const [color,label] of legend){
   let node=document.createElement("span");node.style.setProperty("--c",color);node.textContent=label;$("keys").append(node);
@@ -267,7 +287,7 @@ if(L){
 }else{
   D.runs.forEach((r,i)=>row("runs",button(profiles[i],()=>selectRun(i)),O?fmt(r.travelled):cm(r.rmse),O?cm(r.clearance):cm(r.goal)));
   $("chart").onclick=e=>jump(Math.round((e.offsetX-28)/($("chart").clientWidth-38)*(frames.length-1)));
-  selectRun(2);jump(O?Math.round((sec(run.events.at(-1))-1)*10):frames.length-1);
+  selectRun(C?0:2);jump(O?Math.round((sec(run.events.at(-1))-1)*10):frames.length-1);
 }
 window.addEventListener("resize",()=>{if(!L||selected)map();if(!L)chart()});
 </script></html>

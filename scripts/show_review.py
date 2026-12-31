@@ -15,7 +15,7 @@ RUNS = Path.home()/"robotics/research-data/runs/isaaclab-3.0.0"
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("lidar", "gyro", "obstacles"))
+    parser.add_argument("mode", choices=("lidar", "gyro", "obstacles", "contacts"))
     parser.add_argument("folder", type=Path, nargs="?", help="Experiment group (default: latest complete)")
     parser.add_argument("--output", type=Path, help="New .html path, defaults to a new review folder under runs")
     parser.add_argument("--no-open", action="store_true", help="Generate the page without launching a browser")
