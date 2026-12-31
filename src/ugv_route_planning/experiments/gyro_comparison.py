@@ -1,24 +1,30 @@
 """Observe two estimates in parallel. Ground truth is used for sensor synthesis and scoring."""
 import csv
 import math
+from dataclasses import asdict
 
 from ..geometry import wrap
 from ..localization.dead_reckoning import Pose2D, FORWARD_GAIN, TURN_GAIN
 from ..sensors.gyro import body_rates
 from ..simulation.pose import rotate
+from .gyro_conditions import PROFILES, z_offsets
 
 
 class Comparison:
-    def __init__(self, stream, scenario, initial_q, dt, bias_deg_s=0.0):
+    def __init__(self, stream, scenario, initial_q, dt, bias_deg_s=0.0, *,
+                 profile="baseline", seed=42):
         if not math.isfinite(bias_deg_s) or not math.isfinite(dt) or dt <= 0:
             raise ValueError("Invalid gyro settings")
         self.dt = dt
         self.bias = math.radians(bias_deg_s)
+        condition = PROFILES[profile]
+        self.offsets = z_offsets(condition, dt, seed) if profile != "baseline" else None
         self.previous = initial_q
         self.n = 0
         self.poses = dict.fromkeys(("commands", "gyro"), Pose2D(*scenario.start, scenario.yaw))
         self.stats = {k: [0.0, 0.0, 0.0] for k in self.poses}
         self.config = dict(frame="sim_base_link", dt_s=dt, gyro_bias_deg_s=bias_deg_s,
+                           profile=profile, noise_seed=seed, **asdict(condition),
                            forward_gain=FORWARD_GAIN, turn_gain=TURN_GAIN,
                            translation="nominal command model, no encoders",
                            gyro_source="synthetic relative rotation of consecutive simulated poses")
@@ -34,6 +40,8 @@ class Comparison:
         wx, wy, wz = body_rates(self.previous, base[3:], self.dt)
         self.previous = base[3:]
         wz += self.bias
+        if self.offsets is not None:
+            wz += next(self.offsets)
         self.poses["commands"] = self.poses["commands"].advance(self.dt, command)
         self.poses["gyro"] = self.poses["gyro"].advance(self.dt, command, wz)
         # Score after prediction. Never feed pose errors back to either integrator.

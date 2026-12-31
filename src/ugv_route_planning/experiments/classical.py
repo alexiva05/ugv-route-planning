@@ -108,7 +108,8 @@ def run(args, run_dir, scenario, plan, metadata, result):
                 from .gyro_comparison import Comparison, OdometryLog
 
                 gyro_log = stack.enter_context((run_dir/"gyro.csv").open("x", newline="", encoding="utf-8"))
-                comparison = Comparison(gyro_log, scenario, ros_base_pose(states["body"])[3:], dt, args.bias_deg_s)
+                comparison = Comparison(gyro_log, scenario, ros_base_pose(states["body"])[3:], dt,
+                                        args.bias_deg_s, profile=args.gyro_profile, seed=metadata["seed"])
                 metadata["gyro_comparison"] = comparison.config
                 if dt != ODOM_DT:
                     raise ValueError("Calibrated odometry requires 60 Hz")
@@ -131,10 +132,16 @@ def run(args, run_dir, scenario, plan, metadata, result):
             recorder = None
             if args.lidar:
                 from ..sensors.physx import live_raycast
-                from ..sensors.recording import PhysxRecorder
+                from ..sensors.recording import PhysxRecorder, SurfaceLog
 
                 scans = stack.enter_context((run_dir/"scans.jsonl").open("x", encoding="utf-8"))
-                recorder = PhysxRecorder(scans, dt, live_raycast(ROBOT))
+                surfaces = None
+                if args.lidar_surfaces:
+                    stream = stack.enter_context((run_dir/"surfaces.jsonl").open("x", encoding="utf-8"))
+                    surfaces = SurfaceLog(stream)
+                    metadata["lidar_surfaces"] = "surfaces.jsonl"
+                cast = live_raycast(ROBOT, surfaces.paths.append if surfaces else None)
+                recorder = PhysxRecorder(scans, dt, cast)
                 metadata["lidar"] = recorder.info
                 write_json(run_dir/"metadata.json", metadata)
             stream = stack.enter_context((run_dir/"trajectory.csv").open("w", newline="", encoding="utf-8"))
@@ -166,6 +173,8 @@ def run(args, run_dir, scenario, plan, metadata, result):
                 current = pose(states["body"])
                 if recorder is not None:
                     scan = recorder.step(i+1, states["body"])
+                    if surfaces is not None and scan is not None:
+                        surfaces.append(scan)
                     if overlay is not None and scan is not None:
                         overlay.update(scan)
                 if overlay is not None:

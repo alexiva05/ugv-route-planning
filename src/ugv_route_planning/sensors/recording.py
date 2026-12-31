@@ -40,6 +40,22 @@ class ScanWriter:
         return summary
 
 
+class SurfaceLog:
+    """Optional diagnostic file. Keep collision identities out of sensor observations."""
+    def __init__(self, stream):
+        self.stream = stream
+        self.paths = []
+
+    def append(self, scan):
+        if len(self.paths) != BEAMS:
+            raise ValueError("Expected one surface query per beam")
+        paths = [path if r is not None else None for path, r in zip(self.paths, scan.ranges_m)]
+        if any(r is not None and not path for path, r in zip(paths, scan.ranges_m)):
+            raise ValueError("No collider for a valid return")
+        self.stream.write(json.dumps([scan.stamp_ns, paths], separators=(",", ":")) + "\n")
+        self.paths.clear()
+
+
 class PhysxRecorder(ScanWriter):
     def __init__(self, stream, dt, cast):
         self.stride = sample_stride(dt)

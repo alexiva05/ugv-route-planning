@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from ugv_route_planning.drive import STAGE3_PROFILE
 from ugv_route_planning.experiments.classical import run
+from ugv_route_planning.experiments.gyro_conditions import PROFILES
 from ugv_route_planning.experiments.provenance import SOURCE_COMMIT, sha, snapshot_code, write_json
 from ugv_route_planning.planning.astar import plan_route
 from ugv_route_planning.planning.scenario import Scenario
@@ -33,12 +34,17 @@ def main():
     parser.add_argument("--timeout-s", type=float, default=400)
     parser.add_argument("--render", action="store_true", help="Render every physics step (GUI)")
     parser.add_argument("--lidar", action="store_true", help="Record a 10 Hz planar PhysX scan (CPU)")
+    parser.add_argument("--lidar-surfaces", action="store_true",
+                        help="Also log the nearest collider for each LiDAR return (diagnostics only)")
     parser.add_argument("--pose-source", choices=("physx", "odometry"), default="physx",
                         help="Pose for waypoint control (default: physx). Odometry enables --gyro")
     parser.add_argument("--gyro", action="store_true", help="Log virtual gyro and motion estimates")
     parser.add_argument("--live-sensors", action="store_true",
                         help="Flush every gyro sample and pace the simulation for an external reader")
     parser.add_argument("--bias-deg-s", type=float, default=0.0, help="Constant simulated Z gyro bias")
+    parser.add_argument("--gyro-profile", choices=PROFILES, default="baseline",
+                        help="Synthetic Z perturbation in addition to bias. settle-offset changes "
+                             "only the first second of measurements, not the physical pose")
     parser.add_argument("--draw-navigation", action="store_true",
                         help="Show the A* plan, driven trail and LiDAR in the Kit viewport")
     parser.add_argument("--ray-step", type=int, default=5,
@@ -46,12 +52,16 @@ def main():
     parser.add_argument("--prepare-only", action="store_true", help="Compose and validate USD, no physics")
     AppLauncher.add_app_launcher_args(parser)
     args = parser.parse_args()
+    if args.lidar_surfaces:
+        args.lidar = True
     if args.pose_source == "odometry":
         args.gyro = True
     if not math.isfinite(args.timeout_s) or args.timeout_s <= 0:
         parser.error("--timeout-s must be finite and positive")
     if not math.isfinite(args.bias_deg_s) or (args.bias_deg_s and not args.gyro):
         parser.error("--bias-deg-s requires --gyro and a finite bias")
+    if args.gyro_profile != "baseline" and not args.gyro:
+        parser.error("--gyro-profile requires --gyro or --pose-source odometry")
     if args.live_sensors and not (args.gyro and args.lidar):
         parser.error("--live-sensors requires --gyro --lidar")
     if args.gyro and args.prepare_only:
