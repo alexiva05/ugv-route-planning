@@ -1,0 +1,18 @@
+{
+  "source": "https://polyhaven.com",
+  "sha256": {
+    "farm_soil_diff_2k.jpg": "c86b4e3e86218fb06efb69691a7fe25a61dab82fb0967542b33fbd5cacc5ddc0",
+    "brown_mud_dry_diff_2k.jpg": "5f567f61a7e139101441a1209e9c174a4f92dce489b28bb168f6bfd0ca07e411",
+    "jacaranda_tree_1k.usdc": "afc583583da00cd1c4067974c4b6f97a8ad6b9e1bede9a9f9917186c26420d6c",
+    "textures/jacaranda_tree_branches_diff_1k.png": "fe671f7fae88e269e4a517b6ff7be74ae3c2d1fdedfea206ebfa9941af0d9e20",
+    "textures/jacaranda_tree_branches_nor_gl_1k.png": "e72c3bf652d998d75ef98fc51fb7a10de3b7efd072c191a8eb9c92b6f93340f0",
+    "textures/jacaranda_tree_branches_rough_1k.png": "c6db3c33f23654a8d31dcf5609d19d97ab1036b36b3d9a6bcd50ecc975f8fb3c",
+    "textures/jacaranda_tree_leaves_alpha_1k.png": "c708a7e928a2e4d26981b021a22deeefc0ebb0e467f60b53cfa636a7e24d68f7",
+    "textures/jacaranda_tree_leaves_diff_1k.png": "5729978e92649ee6cc70bdc457aac1b28b16a10bde0a55004b659a1923c8861b",
+    "textures/jacaranda_tree_leaves_nor_gl_1k.png": "4dc58cca117cb193629bf6a2b909bd281451c60a5d85f1b1d438d296b90a1091",
+    "textures/jacaranda_tree_leaves_rough_1k.png": "2f6b89e7a1983cfa6fc2050f993c2c91c9afc86ce285607fa5a5f8f6b1b4c879",
+    "textures/jacaranda_tree_trunk_diff_1k.png": "9ba4a3af9d38d54638df35a2bae4f30455f5fb25c080825f6e22af4e5d65c7f2",
+    "textures/jacaranda_tree_trunk_nor_gl_1k.png": "d2c1dd8a274983731e2418b4eb6b49bddcf375d170c70010b799d7417eafbfac",
+    "textures/jacaranda_tree_trunk_rough_1k.png": "9262a1d4e8cc848a29bfc93333e8ad844c7e470e592787604b7e090e0ed149f2"
+  }
+}
