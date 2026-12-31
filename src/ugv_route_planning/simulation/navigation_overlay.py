@@ -64,8 +64,8 @@ class NavigationOverlay:
         if n > 0:
             self.draw.draw_lines(points[:-1], points[1:], [color]*n, [width]*n)
 
-    def update(self, scan):
-        origin, rays, hits = scan_geometry(scan, self.ray_step)
+    def update(self, scan, *, show_laser=True):
+        origin, rays, hits = scan_geometry(scan, self.ray_step) if show_laser else (None, [], [])
         # Keep the entire driven route but avoid thousands of coincident segments
         # while settling or turning. Always connect the newest sample.
         head = (scan.truth[0], scan.truth[1], 0.055)
